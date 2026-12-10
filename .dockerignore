@@ -1,8 +1,11 @@
 node_modules
 build
 data
+target
 .git
 *.log
 Dockerfile
 docker-compose.yml
 README.md
+docs
+tests

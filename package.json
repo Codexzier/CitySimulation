@@ -1,7 +1,7 @@
 {
   "name": "citysimulation",
-  "version": "1.0.0",
-  "description": "Stadtsimulation mit Kenney-Assets für den Raspberry Pi 4 (Docker, Browser-Ansicht)",
+  "version": "2.0.0",
+  "description": "Browser-Ansicht (three.js) und Modellvorbereitung der Stadtsimulation; der Server ist in Rust (cargo run)",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -9,9 +9,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "prepare-assets": "node scripts/prepare-assets.mjs",
-    "start": "node server/index.js",
-    "dev": "ZEITRAFFER=60 node server/index.js"
+    "prepare-assets": "node scripts/prepare-assets.mjs"
   },
   "dependencies": {
     "three": "0.184.0"

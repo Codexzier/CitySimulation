@@ -1,7 +1,12 @@
 # CitySimulation
 
 Eine dauerhaft laufende Stadtsimulation mit den Kenney-Assets. Sie läuft in einem
-Docker-Container auf einem Raspberry Pi 4 (oder schneller) und wird im Browser angezeigt.
+Docker-Container auf einem Raspberry Pi 3 (1 GB RAM, ohne Desktop) oder schneller und wird
+im Browser angezeigt. Simulation und Webserver sind ein einzelnes, sparsames
+Rust-Programm; die Ansicht im Browser ist JavaScript mit three.js.
+
+> Die erste Fassung mit Node.js-Server liegt im Branch `FirstSimulation`.
+> Dieser Branch (`NextSimulation`) ist die Neuumsetzung in Rust.
 Aus einem kleinen Dorf mit Einfamilienhäusern wird mit der Zeit eine Stadt mit
 Mehrfamilienhäusern, Hochhäusern, Industrie, Ringbahn und Straßenbahnen.
 
@@ -11,24 +16,61 @@ Mehrfamilienhäusern, Hochhäusern, Industrie, Ringbahn und Straßenbahnen.
 |---|---|---|
 | ![Nahansicht](docs/nahansicht.jpg) | ![Nacht](docs/nacht.jpg) | ![Verlauf](docs/verlauf.jpg) |
 
-## Schnellstart auf dem Raspberry Pi 4
+## Schnellstart auf dem Raspberry Pi 3
 
-Voraussetzung: 64-Bit-Raspberry-Pi-OS mit Docker und dem Compose-Plugin
+Voraussetzung: Raspberry Pi OS Lite (32 oder 64 Bit) mit Docker und dem Compose-Plugin
 (`curl -fsSL https://get.docker.com | sh`).
 
-```bash
-git clone https://github.com/Codexzier/CitySimulation.git
-cd CitySimulation
-git checkout FirstCitySimulationState
-nano docker-compose.yml        # ORT auf den eigenen Wohnort setzen (für das echte Wetter)
-docker compose up -d --build
-```
+1. Swap vergrößern, weil das Rust-Programm beim ersten Start auf dem Pi übersetzt wird
+   (1 GB RAM reichen dafür knapp nicht). Erst prüfen, welche Art von Swap läuft:
+   ```bash
+   cat /proc/swaps
+   ```
+   - Steht dort `/dev/zram0` (aktuelles Raspberry Pi OS): Datei
+     `/etc/rpi/swap.conf.d/80-swapfile.conf` anlegen mit
+     ```
+     [Main]
+     Mechanism=swapfile
 
-Danach im Browser öffnen: `http://<IP-des-Raspberry-Pi>:8080`
+     [File]
+     FixedSizeMiB=2048
+     ```
+     und neu starten (`sudo reboot`).
+   - Steht dort `/var/swap` (ältere Version): in `/etc/dphys-swapfile`
+     `CONF_SWAPSIZE=2048` setzen, dann
+     `sudo dphys-swapfile swapoff && sudo dphys-swapfile setup && sudo dphys-swapfile swapon`.
+2. Projekt holen und starten:
+   ```bash
+   git clone https://github.com/Codexzier/CitySimulation.git
+   cd CitySimulation
+   git checkout NextSimulation
+   docker compose up -d --build
+   ```
+   Der erste Bau dauert auf dem Pi 3 lange. Danach startet der Container in Sekunden.
+3. Im Browser öffnen: `http://<IP-des-Raspberry-Pi>:8080`
+
+**Schneller: Image auf dem PC bauen und auf den Pi kopieren**
+
+1. Auf dem PC (Docker mit Buildx) einmalig die ARM-Emulation einrichten:
+   ```bash
+   docker run --privileged --rm tonistiigi/binfmt --install arm64,arm
+   ```
+2. Image bauen. `linux/arm64` für 64-Bit-Raspberry-Pi-OS, `linux/arm/v7` für 32 Bit:
+   ```bash
+   docker buildx build --platform linux/arm64 -t citysimulation:latest \
+     --output type=docker,dest=citysimulation.tar .
+   ```
+3. Auf den Pi kopieren und laden:
+   ```bash
+   scp citysimulation.tar pi@<IP>:~
+   ssh pi@<IP> 'docker load -i citysimulation.tar'
+   ```
+4. Auf dem Pi im Projektordner ohne `--build` starten: `docker compose up -d`
 
 Der Spielstand liegt in `./data/stadt.json.gz` und wird alle 5 Minuten sowie beim
 Stoppen (`docker compose down`) gespeichert. Nach einem Neustart läuft die Stadt dort
 weiter, wo sie aufgehört hat.
+Ein Spielstand der Node-Fassung (`FirstSimulation`) wird unverändert übernommen.
 
 ## Was die Simulation macht
 
@@ -80,12 +122,13 @@ Böse, Schlafend, Schwitzend, Sorglos (Dollar), Entsetzt, Fragend, Abweisend, Be
 Luftqualität, Stau und Umzügen ab.
 
 **Wetter, Tag und Jahr**
-- Das Wetter folgt dem echten Wetter am eingestellten Ort (Open-Meteo, ohne API-Schlüssel):
-  Regen, Schnee, Nebel, Bewölkung, Temperatur und Wind (Wind und Regen reinigen die Luft).
-  Ohne Internet wird ein plausibles Wetter simuliert.
+- Ein Jahr dauert 80 Tage, jede Jahreszeit 20 Tage (Frühling, Sommer, Herbst, Winter).
+- Das Wetter ist ein Zufallswetter, das zur Jahreszeit passt: Frühling mild mit Regen,
+  Sommer Sonne und Hitze mit gelegentlicher Trockenzeit (3–6 Tage), Herbst Wind und Regen,
+  Winter Schnee und Kälte. Wind und Regen reinigen die Luft. Mit festem `SEED` ist auch
+  das Wetter reproduzierbar.
 - Tag und Nacht wechseln alle 3 Stunden (3 h Tag, 3 h Nacht). Nachts leuchten Fenster,
   Laternen und Scheinwerfer.
-- Alle 7 Tage beginnt ein neues Jahr (Frühling, Sommer, Herbst, Winter).
 
 ### Zeitmodell
 
@@ -98,11 +141,12 @@ etwa 6–7 Wochen bei rund 950 Einwohnern ein. Mit `ZEITRAFFER` läuft alles gle
 ## Leistung (30 % des Raspberry Pi)
 
 - **Docker:** `cpus: "1.2"` in `docker-compose.yml` begrenzt den Container hart auf
-  30 % der 4 Kerne. Für mehr Leistung z. B. `"2.0"` (50 %) eintragen.
+  30 % der 4 Kerne. Für mehr Leistung z. B. `"2.0"` (50 %) eintragen. `mem_limit: 256m`
+  lässt dem Pi 3 genug Speicher; der Server selbst braucht nur wenige MB.
 - **Simulation:** Der Server misst seine CPU-Zeit. Nähert sie sich `CPU_LIMIT_PROZENT`,
   drosselt er sich und stoppt den Zuzug. Daraus ergibt sich die maximal mögliche
   Stadtgröße („max. … Einwohner“ in der Infoleiste). Zusätzlich gilt `MAX_EINWOHNER`.
-  Die Simulation selbst ist sehr sparsam (unter 1 % CPU bei ~1000 Einwohnern).
+  Die Rust-Fassung rechnet etwa doppelt so schnell wie die frühere Node-Fassung.
 - **Browser:** Läuft der Browser auf dem Pi, begrenzt der Leistungswächter die
   Darstellung auf `CLIENT_LIMIT_PROZENT` (Bildrate, Auflösung, Schatten, Details).
   Die Stufe lässt sich unten rechts auch fest einstellen.
@@ -111,8 +155,6 @@ etwa 6–7 Wochen bei rund 950 Einwohnern ein. Mit `ZEITRAFFER` läuft alles gle
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
-| `ORT` | `Berlin` | eigener Ort für das echte Wetter |
-| `BREITENGRAD`, `LAENGENGRAD` | – | genaue Koordinaten statt Ortsname |
 | `TZ` | `Europe/Berlin` | Zeitzone (für die Exportzeit) |
 | `STADT_NAME` | `Neustadt` | Name der Stadt |
 | `STADT_BLOECKE` | `10` | Kartengröße in Blöcken je Seite (6–16, nur bei neuer Stadt) |
@@ -124,14 +166,17 @@ etwa 6–7 Wochen bei rund 950 Einwohnern ein. Mit `ZEITRAFFER` läuft alles gle
 | `TAG_NACHT_WECHSEL_STUNDEN` | `3` | Dauer von Tag bzw. Nacht |
 | `EINWOHNER_PRO_STUNDE` | `1` | Zuzug |
 | `LEBENSDAUER_MIN_TAGE` / `_MAX_TAGE` | `30` / `50` | Lebensdauer der Einwohner |
-| `JAHR_TAGE` | `7` | Länge eines Jahres |
+| `JAHR_TAGE` | `80` | Länge eines Jahres (4 Jahreszeiten zu je 20 Tagen) |
 | `HISTORIE_TAGE` | `300` | Länge des gespeicherten Verlaufs |
 | `ZEITRAFFER` | `1` | beschleunigt die gesamte Simulation (z. B. `60` zum Ausprobieren) |
 | `ZU_FUSS_BLOECKE` | `4` | bis zu dieser Entfernung wird zu Fuß gegangen |
 | `TRAM_SCHWELLE` | `30` | Autopendler je Tag zwischen zwei Vierteln, ab denen eine Straßenbahn gebaut wird |
 | `MAX_TRAM_LINIEN` | `6` | höchstens so viele Straßenbahnlinien |
 | `EXPORT_ZEIT` | `00:05` | Uhrzeit für den täglichen Export |
-| `SEED` | zufällig | feste Zufallszahl für eine reproduzierbare Karte |
+| `SEED` | zufällig | feste Zufallszahl für eine reproduzierbare Karte und reproduzierbares Wetter |
+| `PORT` | `8080` | Port des Webservers |
+| `DATEN_VERZEICHNIS` | `./data` | Spielstand und Export |
+| `WEB_VERZEICHNIS` | `.` | Ordner mit `client/` und `build/` |
 
 Für Bildschirmfotos kann die Beleuchtung im Browser fest eingestellt werden:
 `http://<pi>:8080/?tageszeit=12` (und `&wetter=regen|schnee|nebel|klar` für das Wetterbild).
@@ -167,29 +212,55 @@ ab und pusht sie in ein Ergebnis-Repository – die Webseite dafür entsteht sep
 
 ## Entwicklung ohne Docker
 
+Benötigt Rust (über [rustup](https://rustup.rs)) und einmalig Node.js 20 oder neuer, um
+three.js und die Modelle vorzubereiten.
+
 ```bash
-npm install                 # three.js
-npm run prepare-assets      # Modelle aus Assets/*.zip nach build/ entpacken
-npm start                   # http://localhost:8080
-ZEITRAFFER=120 npm start    # schneller Durchlauf (1 Tag ≈ 12 Minuten)
+npm install                     # three.js
+npm run prepare-assets          # Modelle aus Assets/*.zip nach build/ entpacken
+cargo run --release             # http://localhost:8080
+ZEITRAFFER=120 cargo run --release   # schneller Durchlauf (1 Tag ≈ 12 Minuten)
 ```
 
-Benötigt Node.js 20 oder neuer. Der Server hat keine weiteren Abhängigkeiten.
+### Tests
+
+```bash
+cargo test                      # alle Tests
+cargo test --lib sim::weather   # nur ein Bereich
+cargo clippy --all-targets      # Hinweise zum Code
+```
+
+- Unit-Tests stehen in jedem Modul unter `#[cfg(test)] mod tests`, je Methode ein
+  Untermodul mit mindestens einem Erfolgs- und einem Rand-/Fehlerfall.
+- `tests/characterization.rs` prüft das Gesamtverhalten: gleicher Seed ergibt dieselbe
+  Stadt, Spielstände der Node-Fassung (`tests/fixtures/`) laden ohne Verlust.
+- `tests/http_*.rs` prüfen Webseite, Abfragen und Live-Datenstrom.
+- Uhr, Zufall und Ausgaben sind austauschbar (`WallClock`, Seed, `LogFn`), damit Tests
+  ohne echte Zeit laufen.
 
 ## Aufbau
 
 ```
-Assets/                 Kenney-Pakete (ZIP), werden beim Bauen entpackt
-scripts/prepare-assets.mjs  wählt die benötigten Modelle aus und komprimiert sie
-scripts/upload-ergebnisse.sh  täglicher Upload ins Ergebnis-Repository (Cron)
-server/index.js         Webserver, Live-Datenstrom (Server-Sent Events), Takt, Leistungswächter, Speichern
-server/sim/world.js     Karte: Blöcke, Grundstücke, Viertel, Straßenbau
-server/sim/simulation.js  Einwohner, Tagesablauf, Wachstum, Umzüge, Emotionen, Umwelt, Statistik
-server/sim/transit.js   Ringbahn, Straßenbahnplanung (A* mit Abrisskosten), Fahrpläne
-server/sim/paths.js     Wegsuche für Fußgänger und Autos
-server/sim/weather.js   Open-Meteo-Wetter mit Offline-Ersatz
-server/export.js        täglicher JSON-/SVG-Export
-client/                 Browser-Ansicht (three.js): Stadt, Figuren, Bahnen, Licht, Wetter, Oberfläche
+Assets/                      Kenney-Pakete (ZIP), werden beim Bauen entpackt
+scripts/prepare-assets.mjs   wählt die benötigten Modelle aus und komprimiert sie
+scripts/upload-ergebnisse.sh täglicher Upload ins Ergebnis-Repository (Cron)
+src/main.rs                  Start, Takt-Thread, Speichern, Export-Zeitplan, Beenden
+src/config.rs                Einstellungen aus Umgebungsvariablen
+src/server/http.rs           Abfragen (/api/…) und Live-Datenstrom (/events)
+src/server/hub.rs            Verteilung der Server-Sent Events an alle Browser
+src/server/ticker.rs         Takt und Leistungswächter
+src/server/storage.rs        Spielstand (gzip-JSON, Format v3)
+src/server/export.rs         täglicher JSON-/SVG-Export
+src/server/web.rs            Ausliefern von client/ und build/
+src/sim/world.rs             Karte: Blöcke, Grundstücke, Viertel, Straßenbau
+src/sim/population.rs        Zuzug, Häuser, Umzüge, Tod
+src/sim/routine.rs           Tagesablauf und Wege
+src/sim/transit.rs, tram.rs  Ringbahn, Straßenbahnplanung (A* mit Abrisskosten), Fahrpläne
+src/sim/paths.rs             Wegsuche für Fußgänger und Autos
+src/sim/calendar.rs          Tag, Jahr (80 Tage), Jahreszeit
+src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
+src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser
+client/                      Browser-Ansicht (three.js): Stadt, Figuren, Bahnen, Licht, Wetter, Oberfläche
 ```
 
 Bewegungen werden nicht Bild für Bild übertragen: Der Server schickt nur Wegstrecken mit
@@ -201,4 +272,5 @@ Positionen selbst – das hält die Last auf dem Pi und im Netzwerk sehr klein.
 - Grafiken: [Kenney](https://kenney.nl) (CC0) – City Kit Suburban/Commercial/Industrial/Roads,
   Car Kit, Train Kit, Mini Characters, Emotes Pack
 - [three.js](https://threejs.org) (MIT)
-- Wetterdaten: [Open-Meteo](https://open-meteo.com) (CC BY 4.0)
+- Rust-Bibliotheken (MIT bzw. Apache-2.0): axum, tokio, serde, serde_json, flate2,
+  chrono, libc, futures-util
