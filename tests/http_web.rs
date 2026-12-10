@@ -2,10 +2,13 @@
 
 use axum::body::{to_bytes, Body};
 use axum::http::{header, Request, StatusCode};
+use citysimulation::config::Config;
 use citysimulation::server::http::{router, AppState};
+use citysimulation::server::hub::Hub;
 use citysimulation::server::web::StaticFiles;
+use citysimulation::sim::{FixedClock, Simulation};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 fn repo_root() -> PathBuf {
@@ -13,9 +16,19 @@ fn repo_root() -> PathBuf {
 }
 
 fn app() -> axum::Router {
-    router(AppState {
-        web: Arc::new(StaticFiles::new(&repo_root())),
-    })
+    let cfg = Config {
+        seed: Some(1),
+        ..Config::default()
+    };
+    let clock = FixedClock(chrono::DateTime::from_timestamp(1_765_368_000, 0).unwrap());
+    let mut sim = Simulation::new(cfg, Box::new(clock), Box::new(|_| {}));
+    sim.init(None);
+    router(AppState::new(
+        StaticFiles::new(&repo_root()),
+        Arc::new(Mutex::new(sim)),
+        Hub::new(8),
+        std::env::temp_dir().join("citysim-http-web"),
+    ))
 }
 
 async fn get(path: &str, headers: &[(&str, &str)]) -> axum::http::Response<Body> {

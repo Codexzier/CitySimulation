@@ -1,27 +1,259 @@
-//! HTTP-Routen.
+//! HTTP-Routen: Live-Datenstrom, Abfragen und die Webseite.
 
-use crate::server::web::StaticFiles;
-use axum::body::Body;
-use axum::extract::{Request, State};
-use axum::http::{header, Method, Response, StatusCode};
+use crate::server::export::{export_dir, export_files, write_files};
+use crate::server::hub::{Hub, RETRY};
+use crate::server::ticker::json_frame;
+use crate::server::web::{content_type, StaticFiles};
+use crate::sim::model::History;
+use crate::sim::stats::Stats;
+use crate::sim::Simulation;
+use crate::util::r2;
+use axum::body::{Body, Bytes};
+use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::http::{header, HeaderMap, Method, Response, StatusCode};
+use axum::routing::{any, get};
 use axum::Router;
-use std::sync::Arc;
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
+
+pub type SharedSim = Arc<Mutex<Simulation>>;
+
+/// Sperrt die Simulation; ein früherer Absturz im Takt sperrt sie nicht dauerhaft.
+pub fn lock(sim: &SharedSim) -> MutexGuard<'_, Simulation> {
+    sim.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 #[derive(Clone)]
 pub struct AppState {
     pub web: Arc<StaticFiles>,
+    pub sim: SharedSim,
+    pub hub: Hub,
+    pub data_dir: Arc<PathBuf>,
+    pub started: Instant,
+}
+
+impl AppState {
+    pub fn new(web: StaticFiles, sim: SharedSim, hub: Hub, data_dir: PathBuf) -> Self {
+        Self {
+            web: Arc::new(web),
+            sim,
+            hub,
+            data_dir: Arc::new(data_dir),
+            started: Instant::now(),
+        }
+    }
 }
 
 pub fn router(state: AppState) -> Router {
-    Router::new().fallback(fallback).with_state(state)
+    Router::new()
+        .route("/events", get(events))
+        .route("/api/info", any(info))
+        .route("/api/status", any(status))
+        .route("/api/statistik", any(statistik))
+        .route("/api/export", any(export))
+        .route("/export/{name}", get(export_file))
+        .fallback(fallback)
+        .with_state(state)
+}
+
+fn text_response(status: StatusCode, text: &'static str) -> Response<Body> {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Body::from(text))
+        .unwrap_or_default()
 }
 
 pub fn not_found() -> Response<Body> {
+    text_response(StatusCode::NOT_FOUND, "Nicht gefunden")
+}
+
+fn internal_error() -> Response<Body> {
+    text_response(StatusCode::INTERNAL_SERVER_ERROR, "Interner Fehler")
+}
+
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(',').any(|p| p.trim().starts_with("gzip")))
+        .unwrap_or(false)
+}
+
+/// JSON-Antwort; größere Antworten werden komprimiert, wenn der Browser es kann.
+pub fn send_json(headers: &HeaderMap, status: StatusCode, body: Vec<u8>) -> Response<Body> {
+    let builder = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store");
+    if body.len() > 2048 && accepts_gzip(headers) {
+        let mut enc = GzEncoder::new(Vec::with_capacity(body.len() / 4), Compression::new(4));
+        if enc.write_all(&body).is_ok() {
+            if let Ok(gz) = enc.finish() {
+                return builder
+                    .header(header::CONTENT_ENCODING, "gzip")
+                    .body(Body::from(gz))
+                    .unwrap_or_default();
+            }
+        }
+    }
+    builder.body(Body::from(body)).unwrap_or_default()
+}
+
+fn to_json<T: Serialize>(v: &T) -> Vec<u8> {
+    serde_json::to_vec(v).unwrap_or_else(|_| b"null".to_vec())
+}
+
+/// Führt `f` mit gesperrter Simulation außerhalb der Webserver-Threads aus.
+async fn with_sim<T, F>(st: &AppState, f: F) -> Option<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut Simulation) -> T + Send + 'static,
+{
+    let sim = st.sim.clone();
+    tokio::task::spawn_blocking(move || f(&mut lock(&sim)))
+        .await
+        .ok()
+}
+
+async fn events(State(st): State<AppState>) -> Response<Body> {
+    let hub = st.hub.clone();
+    // Startbild und Anmeldung unter derselben Sperre: keine Änderung geht verloren
+    let stream = with_sim(&st, move |sim| {
+        let first = vec![
+            Bytes::from_static(RETRY.as_bytes()),
+            json_frame("init", &sim.client_init()),
+            json_frame("w", sim.current_weather()),
+        ];
+        hub.subscribe(first)
+    })
+    .await;
+    let Some(stream) = stream else {
+        return internal_error();
+    };
     Response::builder()
-        .status(StatusCode::NOT_FOUND)
-        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-        .body(Body::from("Nicht gefunden"))
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-cache, no-transform")
+        .header("X-Accel-Buffering", "no")
+        .body(Body::from_stream(stream))
         .unwrap_or_default()
+}
+
+#[derive(Deserialize)]
+struct InfoQuery {
+    typ: Option<String>,
+    id: Option<String>,
+}
+
+async fn info(
+    State(st): State<AppState>,
+    Query(q): Query<InfoQuery>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    let typ = q.typ.unwrap_or_default();
+    let id = q.id.unwrap_or_default();
+    let Some(found) = with_sim(&st, move |sim| sim.info(&typ, &id)).await else {
+        return internal_error();
+    };
+    match found {
+        Some(v) => send_json(&headers, StatusCode::OK, to_json(&v)),
+        None => send_json(
+            &headers,
+            StatusCode::NOT_FOUND,
+            to_json(&json!({ "fehler": "nicht gefunden" })),
+        ),
+    }
+}
+
+async fn status(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    let clients = st.hub.clients();
+    let uptime = st.started.elapsed().as_secs_f64().round() as u64;
+    let body = with_sim(&st, move |sim| {
+        to_json(&json!({
+            "stadt": sim.cfg.stadt_name,
+            "einwohner": sim.residents.len(),
+            "gebaeude": sim.buildings.len(),
+            "tag": sim.day_index() + 1,
+            "clients": clients,
+            "cpuProzent": r2(sim.perf.cpu),
+            "cpuLimitProzent": sim.cfg.cpu_limit_prozent,
+            "zeitraffer": sim.cfg.zeitraffer,
+            "laufzeitS": uptime,
+        }))
+    })
+    .await;
+    match body {
+        Some(b) => send_json(&headers, StatusCode::OK, b),
+        None => internal_error(),
+    }
+}
+
+#[derive(Serialize)]
+struct Statistik<'a> {
+    stats: Stats,
+    historie: &'a History,
+}
+
+async fn statistik(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    let body = with_sim(&st, |sim| {
+        to_json(&Statistik {
+            stats: sim.compute_stats(),
+            historie: &sim.history,
+        })
+    })
+    .await;
+    match body {
+        Some(b) => send_json(&headers, StatusCode::OK, b),
+        None => internal_error(),
+    }
+}
+
+async fn export(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    let Some(files) = with_sim(&st, |sim| export_files(sim)).await else {
+        return internal_error();
+    };
+    let dir = st.data_dir.clone();
+    let written = tokio::task::spawn_blocking(move || write_files(&dir, &files)).await;
+    match written {
+        Ok(Ok(res)) => send_json(
+            &headers,
+            StatusCode::OK,
+            to_json(&json!({ "ok": true, "dir": res.dir, "files": res.files })),
+        ),
+        Ok(Err(e)) => send_json(
+            &headers,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            to_json(&json!({ "ok": false, "fehler": e.to_string() })),
+        ),
+        Err(_) => internal_error(),
+    }
+}
+
+async fn export_file(
+    State(st): State<AppState>,
+    UrlPath(name): UrlPath<String>,
+    req: Request,
+) -> Response<Body> {
+    let safe = !name.is_empty() && !name.contains(['/', '\\', '\0']) && name != ".." && name != ".";
+    if safe {
+        let file = export_dir(&st.data_dir).join(&name);
+        if let Ok(data) = tokio::fs::read(&file).await {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, content_type(&file))
+                .header(header::CACHE_CONTROL, "no-cache")
+                .body(Body::from(data))
+                .unwrap_or_default();
+        }
+    }
+    fallback(State(st), req).await
 }
 
 async fn fallback(State(st): State<AppState>, req: Request) -> Response<Body> {
