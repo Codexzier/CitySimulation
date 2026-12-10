@@ -12,7 +12,12 @@ pub struct StaticFiles {
 }
 
 pub fn content_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .as_deref()
+    {
         Some("html") => "text/html; charset=utf-8",
         Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
@@ -77,13 +82,18 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
     headers
         .get(header::ACCEPT_ENCODING)
         .and_then(|v| v.to_str().ok())
-        .map(|v| v.split(',').any(|p| p.trim().split(';').next() == Some("gzip")))
+        .map(|v| {
+            v.split(',')
+                .any(|p| p.trim().split(';').next() == Some("gzip"))
+        })
         .unwrap_or(false)
 }
 
 impl StaticFiles {
     pub fn new(web_root: &Path) -> Self {
-        Self { roots: vec![web_root.join("client"), web_root.join("build")] }
+        Self {
+            roots: vec![web_root.join("client"), web_root.join("build")],
+        }
     }
 
     /// Liefert die Datei oder `None`, wenn es sie nicht gibt.
@@ -92,7 +102,9 @@ impl StaticFiles {
         let rel_str = rel.to_string_lossy().replace('\\', "/");
         for base in &self.roots {
             let file = base.join(&rel);
-            let Ok(meta) = tokio::fs::metadata(&file).await else { continue };
+            let Ok(meta) = tokio::fs::metadata(&file).await else {
+                continue;
+            };
             if !meta.is_file() {
                 continue;
             }
@@ -108,7 +120,11 @@ impl StaticFiles {
                 .header(header::CONTENT_TYPE, content_type(&file))
                 .header(
                     header::CACHE_CONTROL,
-                    if is_asset { "public, max-age=86400" } else { "no-cache" },
+                    if is_asset {
+                        "public, max-age=86400"
+                    } else {
+                        "no-cache"
+                    },
                 )
                 .header(header::LAST_MODIFIED, http_date(mtime));
             let since = headers
@@ -117,7 +133,10 @@ impl StaticFiles {
                 .and_then(|v| DateTime::parse_from_rfc2822(v).ok());
             if let Some(since) = since {
                 if since.with_timezone(&Utc) >= mtime {
-                    return res.status(StatusCode::NOT_MODIFIED).body(Body::empty()).ok();
+                    return res
+                        .status(StatusCode::NOT_MODIFIED)
+                        .body(Body::empty())
+                        .ok();
                 }
             }
             if accepts_gzip(headers) {
@@ -147,7 +166,10 @@ mod tests {
         #[test]
         fn root_maps_to_index_html() {
             assert_eq!(safe_relative("/"), Some(PathBuf::from("index.html")));
-            assert_eq!(safe_relative("/js/main.js"), Some(PathBuf::from("js/main.js")));
+            assert_eq!(
+                safe_relative("/js/main.js"),
+                Some(PathBuf::from("js/main.js"))
+            );
             assert_eq!(safe_relative("/a%20b.txt"), Some(PathBuf::from("a b.txt")));
         }
 
@@ -165,7 +187,10 @@ mod tests {
 
         #[test]
         fn known_extensions_have_types() {
-            assert_eq!(content_type(Path::new("x/index.html")), "text/html; charset=utf-8");
+            assert_eq!(
+                content_type(Path::new("x/index.html")),
+                "text/html; charset=utf-8"
+            );
             assert_eq!(content_type(Path::new("a.GLB")), "model/gltf-binary");
         }
 

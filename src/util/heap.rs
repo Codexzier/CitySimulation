@@ -14,7 +14,10 @@ impl<V> Default for MinHeap<V> {
 
 impl<V> MinHeap<V> {
     pub fn new() -> Self {
-        Self { keys: Vec::new(), vals: Vec::new() }
+        Self {
+            keys: Vec::new(),
+            vals: Vec::new(),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -61,7 +64,11 @@ impl<V> MinHeap<V> {
                 break;
             }
             let r = l + 1;
-            let c = if r < n && self.keys[r] < self.keys[l] { r } else { l };
+            let c = if r < n && self.keys[r] < self.keys[l] {
+                r
+            } else {
+                l
+            };
             if self.keys[c] >= self.keys[i] {
                 break;
             }

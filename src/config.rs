@@ -77,7 +77,9 @@ impl Config {
             }
         };
         let cpu_limit = num("CPU_LIMIT_PROZENT", 30.0, 5.0, 100.0);
-        let cpu_kerne = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let cpu_kerne = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1);
         let min_ms = num("LEBENSDAUER_MIN_TAGE", 30.0, 0.1, 10_000.0) * DAY;
         let max_ms = num("LEBENSDAUER_MAX_TAGE", 50.0, 0.1, 10_000.0) * DAY;
         let benutzer = text("LAUFZEIT_BENUTZER", "");
@@ -86,7 +88,11 @@ impl Config {
             stadt_name: text("STADT_NAME", "Neustadt"),
             daten_verzeichnis: absolute(text("DATEN_VERZEICHNIS", "./data")),
             web_verzeichnis: absolute(text("WEB_VERZEICHNIS", ".")),
-            laufzeit_benutzer: if benutzer.is_empty() { None } else { Some(benutzer) },
+            laufzeit_benutzer: if benutzer.is_empty() {
+                None
+            } else {
+                Some(benutzer)
+            },
 
             cpu_limit_prozent: cpu_limit,
             client_limit_prozent: num("CLIENT_LIMIT_PROZENT", cpu_limit, 5.0, 100.0),
@@ -123,7 +129,9 @@ fn absolute(p: String) -> PathBuf {
     if path.is_absolute() {
         path
     } else {
-        std::env::current_dir().map(|d| d.join(&path)).unwrap_or(path)
+        std::env::current_dir()
+            .map(|d| d.join(&path))
+            .unwrap_or(path)
     }
 }
 
@@ -133,8 +141,10 @@ mod tests {
     use std::collections::HashMap;
 
     fn cfg(pairs: &[(&str, &str)]) -> Config {
-        let map: HashMap<String, String> =
-            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         Config::from_lookup(move |k| map.get(k).cloned())
     }
 
@@ -156,7 +166,11 @@ mod tests {
 
         #[test]
         fn values_are_clamped_and_accept_decimal_comma() {
-            let c = cfg(&[("STADT_BLOECKE", "40"), ("ZEITRAFFER", "2,5"), ("CPU_LIMIT_PROZENT", "1")]);
+            let c = cfg(&[
+                ("STADT_BLOECKE", "40"),
+                ("ZEITRAFFER", "2,5"),
+                ("CPU_LIMIT_PROZENT", "1"),
+            ]);
             assert_eq!(c.stadt_bloecke, 16);
             assert_eq!(c.zeitraffer, 2.5);
             assert_eq!(c.cpu_limit_prozent, 5.0);
@@ -171,7 +185,10 @@ mod tests {
 
         #[test]
         fn lifespan_max_is_never_below_min() {
-            let c = cfg(&[("LEBENSDAUER_MIN_TAGE", "40"), ("LEBENSDAUER_MAX_TAGE", "10")]);
+            let c = cfg(&[
+                ("LEBENSDAUER_MIN_TAGE", "40"),
+                ("LEBENSDAUER_MAX_TAGE", "10"),
+            ]);
             assert_eq!(c.lebensdauer_max_ms, c.lebensdauer_min_ms);
         }
     }

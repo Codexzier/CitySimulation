@@ -2,4 +2,5 @@
 
 pub mod config;
 pub mod server;
+pub mod sim;
 pub mod util;
