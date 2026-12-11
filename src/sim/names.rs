@@ -140,6 +140,23 @@ pub fn berufe(branche: &str) -> &'static [(&'static str, &'static str)] {
             ("Elektroniker", "Elektronikerin"),
             ("Energietechniker", "Energietechnikerin"),
         ],
+        "Landwirtschaft" => &[
+            ("Landwirt", "Landwirtin"),
+            ("Gärtner", "Gärtnerin"),
+            ("Tierwirt", "Tierwirtin"),
+        ],
+        "Lager" => &[
+            ("Lagerist", "Lageristin"),
+            ("Fachkraft für Lagerlogistik", "Fachkraft für Lagerlogistik"),
+        ],
+        "Wasser" => &[
+            ("Anlagenmechaniker", "Anlagenmechanikerin"),
+            (
+                "Fachkraft für Wasserversorgung",
+                "Fachkraft für Wasserversorgung",
+            ),
+            ("Müllwerker", "Müllwerkerin"),
+        ],
         "Logistik" => &[
             ("Lagerist", "Lageristin"),
             ("Staplerfahrer", "Staplerfahrerin"),
@@ -160,7 +177,7 @@ pub fn betriebsnamen(branche: &str) -> &'static [&'static str] {
         "Metall" => &["Stahlwerk", "Gießerei", "Metallbau", "Walzwerk"],
         "Maschinenbau" => &["Maschinenfabrik", "Werkzeugbau", "Getriebewerk"],
         "Chemie" => &["Chemiewerk", "Pharmalabor", "Farbenfabrik"],
-        "Energie" => &["Kraftwerk", "Stadtwerke", "Solarfabrik"],
+        "Energie" => &["Kraftwerk", "Heizkraftwerk", "Gaskraftwerk"],
         "Logistik" => &["Logistikzentrum", "Speditionslager", "Paketzentrum"],
         _ => &["Großbäckerei", "Brauerei", "Konservenfabrik"],
     }

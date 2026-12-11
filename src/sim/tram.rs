@@ -278,6 +278,7 @@ mod tests {
     use crate::config::DAY;
     use crate::sim::model::{BuildingKind, TravelMode};
     use crate::sim::testutil::sim;
+    use crate::sim::world::{IND_DISTRICTS, RES_DISTRICTS};
 
     mod demolish {
         use super::*;
@@ -324,7 +325,12 @@ mod tests {
             for (rid, _, _) in &pairs {
                 s.set_resident(*rid, |r| r.modus = Some(TravelMode::Auto));
             }
-            let (_, wd, id) = pairs[0];
+            // häufigste Strecke Wohnviertel → Industrieviertel (Bauern arbeiten auch am Stadtrand)
+            let (wd, id) = RES_DISTRICTS
+                .iter()
+                .flat_map(|w| IND_DISTRICTS.iter().map(move |i| (*w, *i)))
+                .max_by_key(|(w, i)| pairs.iter().filter(|p| p.1 == *w && p.2 == *i).count())
+                .unwrap();
             s.od_prev[wd][id] = 100.0;
             s.cfg.tram_schwelle = 3.0;
             let n = pairs.iter().filter(|p| p.1 == wd && p.2 == id).count();

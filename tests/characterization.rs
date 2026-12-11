@@ -168,6 +168,13 @@ fn node_save_with_tram_line_loads_and_keeps_running() {
     run_days(&mut s, 2.0);
     assert_consistent(&s);
     assert_eq!(s.day_index() + 1, 6);
+    // Versorgung startet auch für alte Spielstände
+    assert!(s.supply.gestartet);
+    assert_eq!(s.count_key("stadtwerke"), 1);
+    assert!(s.count_key("bauernhof") >= 1);
+    assert!(s.farmers() >= s.farmers_needed() * 9 / 10);
+    let d = s.supply.gestern.as_ref().expect("Tagesbilanz");
+    assert!(d.nahrung.verbraucht > 0.0 && d.strom.erzeugt > 0.0);
 }
 
 #[test]

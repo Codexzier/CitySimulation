@@ -16,6 +16,7 @@ pub mod population;
 pub mod routine;
 pub mod state;
 pub mod stats;
+pub mod supply;
 pub mod tram;
 pub mod transit;
 pub mod view;
@@ -84,6 +85,8 @@ pub struct Simulation {
     pub perf: Perf,
     pub zuzug: Zuzug,
     pub news: Vec<News>,
+    /// Versorgung mit Nahrung, Wasser, Strom; Müll (Baustein B3)
+    pub supply: supply::Supply,
 
     pub seed: u32,
     pub rng: Rng,
@@ -144,6 +147,7 @@ impl Simulation {
                 grund: String::new(),
             },
             news: Vec::new(),
+            supply: supply::Supply::default(),
             seed: 0,
             rng,
             blocks: cfg.stadt_bloecke,
@@ -236,10 +240,14 @@ impl Simulation {
         for d in IND_DISTRICTS {
             self.build_factory(d);
         }
+        self.supply = supply::Supply::default();
+        self.plan_supply();
         for _ in 0..self.cfg.start_einwohner {
             let age = self.rng.range(0.0, 0.5) * self.cfg.lebensdauer_min_ms;
             self.spawn_resident(age);
         }
+        // Bauernhöfe für 1/5 der Einwohner, Lager zum Start gefüllt
+        self.start_supply();
         self.world.update_roads();
         self.update_weather();
         self.outbox.clear();

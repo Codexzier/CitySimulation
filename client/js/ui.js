@@ -118,7 +118,8 @@ export class UI {
     const [h, m, hh] = s.bebauung.wohngebaeude;
     $('gebaeude').textContent = `${fmt1(s.bebauung.dichte)} Einw. je Wohnhaus`;
     $('gebaeudeArten').textContent = `${h} Häuser · ${m} MFH · ${hh} Hochh. · ${s.bebauung.industrie} Fabr.`;
-    $('gebaeudeArten').title = `${h} Einfamilienhäuser, ${m} Mehrfamilienhäuser, ${hh} Hochhäuser, ${s.bebauung.industrie} Fabriken`;
+    $('gebaeudeArten').title = `${h} Einfamilienhäuser, ${m} Mehrfamilienhäuser, ${hh} Hochhäuser, ${s.bebauung.industrie} Fabriken, ${s.bebauung.versorgung ?? 0} Versorgungsgebäude`;
+    this.updateSupply(s.versorgung);
     this.updateClock(s.zeit);
     this.updateWeather(s.wetter);
     // Verkehrsmittel im Verlaufsfenster
@@ -132,6 +133,37 @@ export class UI {
       + `<span><i style="background:var(--series-3)"></i>Bahn ${fmt(s.verkehr.bahn)} %</span>`;
     $('verkehrSub').textContent = `${s.verkehr.linien} Straßenbahnlinie${s.verkehr.linien === 1 ? '' : 'n'} · ${fmt(s.verkehr.autosAktiv)} Autos gerade unterwegs`;
     $('serverCpu').textContent = `${fmt1(s.leistung.cpu)} % (Grenze ${fmt(s.leistung.limit)} %)`;
+  }
+
+  updateSupply(v) {
+    if (!v) return;
+    const n = v.nahrung;
+    $('nahrung').textContent = `${fmt1(n.tage)} Tage`;
+    $('nahrung').classList.toggle('warn', n.mangel > 0);
+    $('stromWasser').textContent = `Strom ${fmt(v.strom.auslastung)} % · Wasser ${fmt(v.wasser.auslastung)} %`;
+    $('stromWasser').classList.toggle('warn', v.strom.mangel > 0 || v.wasser.mangel > 0);
+    const mangel = [
+      n.mangel > 0 ? `Nahrung fehlt (${fmt(n.mangel)} %)` : '',
+      v.strom.mangel > 0 ? `Strom fehlt (${fmt(v.strom.mangel)} %)` : '',
+      v.wasser.mangel > 0 ? `Wasser fehlt (${fmt(v.wasser.mangel)} %)` : '',
+      v.muell.ueberfaellig.length ? `Müll liegt: ${v.muell.ueberfaellig.join(', ')}` : '',
+    ].filter(Boolean);
+    $('versorgungSub').textContent = mangel.length ? mangel.join(' · ') : `${fmt(n.bauern)} Bauern · Ernte ×${fmt1(n.erntefaktor)}`;
+    $('versorgungSub').classList.toggle('warn', mangel.length > 0);
+    const g = v.gestern;
+    const sign = (x) => `${x > 0 ? '+' : ''}${fmt1(x)}`;
+    const bil = g
+      ? `\nTagesbilanz gestern (Erzeugung − Verbrauch):\n`
+        + `Nahrung ${sign(g.nahrung.erzeugt - g.nahrung.verbraucht)} (fehlend ${fmt1(g.nahrung.fehlend)}, verdorben ${fmt1(g.nahrung.verfallen)})\n`
+        + `Wasser ${sign(g.wasser.erzeugt - g.wasser.verbraucht)} · Strom ${sign(g.strom.erzeugt - g.strom.verbraucht)}\n`
+        + `Abwasser ${fmt1(g.abwasser.erzeugt)}, davon geklärt ${fmt1(g.abwasser.verbraucht)}\n`
+        + `Müll ${fmt1(g.muell.erzeugt)} angefallen, ${fmt1(g.muell.verbraucht)} abgeholt`
+      : '';
+    $('versorgungKachel').title = `Nahrungsvorrat ${fmt1(n.vorrat)} von ${fmt1(n.kapazitaet)} (${fmt(n.lager)} Lager zu je 3 Tagesbedarfen)\n`
+      + `${fmt(n.bauern)} Bauern (Soll ${fmt(n.bauernSoll)} = 1/5 der Einwohner), Erntefaktor ${fmt1(n.erntefaktor)}\n`
+      + `${fmt(v.strom.anlagen)} Kraftwerk${v.strom.anlagen === 1 ? '' : 'e'}, Bedarf ${fmt(v.strom.auslastung)} % der Leistung\n`
+      + `${fmt(v.wasser.anlagen)} Stadtwerke, Bedarf ${fmt(v.wasser.auslastung)} % der Leistung${v.wasser.klaerwerk ? ', Klärwerk vorhanden' : ''}\n`
+      + `Müll liegt: ${fmt(v.muell.liegt)}${bil}`;
   }
 
   // ------------------------------------------------------------------ Verlauf
@@ -157,6 +189,8 @@ export class UI {
         glueck: tage.map((d) => ({ x: d.tag, y: d.zufriedenheit, label: lab(d) })),
         luft: tage.map((d) => ({ x: d.tag, y: d.luft, label: lab(d) })),
         emission: tage.map((d) => ({ x: d.tag, y: d.emission_t, label: lab(d) })),
+        strom: tage.map((d) => ({ x: d.tag, y: d.strom ?? 0, label: lab(d) })),
+        nahrung: tage.map((d) => ({ x: d.tag, y: d.nahrung ?? 0, label: lab(d) })),
         axis: (x) => `Tag ${fmt(x)}`,
         rows: tage,
       };
@@ -170,6 +204,8 @@ export class UI {
       glueck: st.map((d) => ({ x: d.t / 3600000, y: d.zufriedenheit, label: lab(d) })),
       luft: st.map((d) => ({ x: d.t / 3600000, y: d.luft, label: lab(d) })),
       emission: st.map((d) => ({ x: d.t / 3600000, y: d.emission, label: lab(d) })),
+      strom: st.map((d) => ({ x: d.t / 3600000, y: d.strom ?? 0, label: lab(d) })),
+      nahrung: st.map((d) => ({ x: d.t / 3600000, y: d.nahrung ?? 0, label: lab(d) })),
       axis: (x) => `${fmt(x)} h`,
       rows: st,
     };
@@ -186,14 +222,16 @@ export class UI {
     lineChart($('chartLuft'), s.luft, { unit: 'von 100', min: 0, max: 100, axisLabel: s.axis });
     lineChart($('chartEmission'), s.emission, { unit: s.mode === 'tage' ? 't CO₂ pro Tag' : 'kg/h', decimals: s.mode === 'tage' ? 1 : 0, axisLabel: s.axis });
     $('emissionTitel').textContent = s.mode === 'tage' ? 'Emission (t CO₂ pro Tag)' : 'Emission (kg/h)';
+    lineChart($('chartStrom'), s.strom, { unit: '%', min: 0, axisLabel: s.axis });
+    lineChart($('chartNahrung'), s.nahrung, { unit: 'Tage', min: 0, decimals: 1, axisLabel: s.axis });
     // Tabellenansicht
     const rows = s.rows.slice(-60).reverse();
     const head = s.mode === 'tage'
-      ? '<tr><th>Tag</th><th>Einwohner</th><th>Zufriedenheit</th><th>Luft</th><th>Emission (t)</th><th>Hochhäuser</th><th>Bahn %</th></tr>'
-      : '<tr><th>Zeit</th><th>Einwohner</th><th>Zufriedenheit</th><th>Luft</th><th>Emission (kg/h)</th></tr>';
+      ? '<tr><th>Tag</th><th>Einwohner</th><th>Zufriedenheit</th><th>Luft</th><th>Emission (t)</th><th>Hochhäuser</th><th>Bahn %</th><th>Bauern</th><th>Nahrung (Tage)</th><th>Bilanz Nahrung</th><th>Strom %</th></tr>'
+      : '<tr><th>Zeit</th><th>Einwohner</th><th>Zufriedenheit</th><th>Luft</th><th>Emission (kg/h)</th><th>Nahrung (Tage)</th><th>Strom %</th><th>Wasser %</th></tr>';
     const body = rows.map((d) => (s.mode === 'tage'
-      ? `<tr><td>${d.tag}</td><td>${fmt(d.einwohner)}</td><td>${fmt(d.zufriedenheit)} %</td><td>${fmt(d.luft)}</td><td>${fmt1(d.emission_t)}</td><td>${fmt(d.hochhaeuser)}</td><td>${fmt(d.bahn)}</td></tr>`
-      : `<tr><td>${Math.floor(d.t / 3600000)} h</td><td>${fmt(d.einwohner)}</td><td>${fmt(d.zufriedenheit)} %</td><td>${fmt(d.luft)}</td><td>${fmt(d.emission)}</td></tr>`)).join('');
+      ? `<tr><td>${d.tag}</td><td>${fmt(d.einwohner)}</td><td>${fmt(d.zufriedenheit)} %</td><td>${fmt(d.luft)}</td><td>${fmt1(d.emission_t)}</td><td>${fmt(d.hochhaeuser)}</td><td>${fmt(d.bahn)}</td><td>${fmt(d.bauern ?? 0)}</td><td>${fmt1(d.nahrung ?? 0)}</td><td>${fmt1(d.nahrung_bilanz ?? 0)}</td><td>${fmt(d.strom ?? 0)}</td></tr>`
+      : `<tr><td>${Math.floor(d.t / 3600000)} h</td><td>${fmt(d.einwohner)}</td><td>${fmt(d.zufriedenheit)} %</td><td>${fmt(d.luft)}</td><td>${fmt(d.emission)}</td><td>${fmt1(d.nahrung ?? 0)}</td><td>${fmt(d.strom ?? 0)}</td><td>${fmt(d.wasser ?? 0)}</td></tr>`)).join('');
     $('historieTabelle').innerHTML = `<table>${head}${body}</table>`;
   }
 
@@ -247,9 +285,10 @@ export class UI {
         html += row('Davon berufstätig', fmt(info.arbeiter));
         html += row('Gerade zuhause', fmt(info.zuhause));
       } else {
+        html += row('Aufgabe', info.funktion ? escapeHtml(info.funktion) : null);
         html += row('Arbeiter', `${fmt(info.arbeiter)} von ${fmt(info.jobs)} Stellen`);
         html += row('Gerade anwesend', fmt(info.anwesend));
-        html += row('Emission', `${fmt(info.emission)} kg/h`);
+        html += row('Emission', info.emission === null || info.emission === undefined ? null : `${fmt(info.emission)} kg/h`);
       }
       html += row('Ø Glück', info.glueck !== null ? `${fmt(info.glueck)} % (${glueckText(info.glueck)})` : null);
       html += row('Luftqualität', `${fmt(info.luft)}/100 (${airStatus(info.luft).text})`);

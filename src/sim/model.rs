@@ -270,6 +270,15 @@ pub struct HourSample {
     pub emission: f64,
     pub arbeitslose: usize,
     pub unterwegs: usize,
+    /// Nahrungsvorrat in Tagesbedarfen
+    #[serde(default, serialize_with = "ser_num")]
+    pub nahrung: f64,
+    /// Strombedarf in % der Kraftwerksleistung
+    #[serde(default, serialize_with = "ser_num")]
+    pub strom: f64,
+    /// Wasserbedarf in % der Leistung der Stadtwerke
+    #[serde(default, serialize_with = "ser_num")]
+    pub wasser: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -301,6 +310,20 @@ pub struct DaySample {
     pub auto: f64,
     #[serde(serialize_with = "ser_num")]
     pub bahn: f64,
+    /// Nahrungsvorrat in Tagesbedarfen am Tagesende
+    #[serde(default, serialize_with = "ser_num")]
+    pub nahrung: f64,
+    /// Tagesbilanz Nahrung (Erzeugung − Verbrauch)
+    #[serde(default, serialize_with = "ser_num")]
+    pub nahrung_bilanz: f64,
+    /// ungedeckter Nahrungsbedarf des Tages
+    #[serde(default, serialize_with = "ser_num")]
+    pub nahrung_fehlend: f64,
+    /// Strombedarf in % der Kraftwerksleistung am Tagesende
+    #[serde(default, serialize_with = "ser_num")]
+    pub strom: f64,
+    #[serde(default)]
+    pub bauern: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

@@ -3,6 +3,7 @@
 use super::calendar::ClockInfo;
 use super::environment::AirQuality;
 use super::model::*;
+use super::supply::SupplyStats;
 use super::weather::Weather;
 use super::Simulation;
 use crate::util::{r1, round, ser_num};
@@ -23,6 +24,7 @@ pub struct Bebauung {
     pub prozent: f64,
     pub wohngebaeude: [usize; 3],
     pub industrie: usize,
+    pub versorgung: usize,
     #[serde(serialize_with = "ser_num")]
     pub dichte: f64,
 }
@@ -79,6 +81,7 @@ pub struct Stats {
     pub leistung: Leistung,
     pub zeit: ClockInfo,
     pub wetter: Weather,
+    pub versorgung: SupplyStats,
 }
 
 impl Simulation {
@@ -104,14 +107,21 @@ impl Simulation {
             alter[a.min(4)] += 1;
         }
         let mut lv = [0usize; 3];
-        let (mut industrie, mut kapazitaet, mut jobs) = (0, 0, 0);
+        let (mut industrie, mut versorgung, mut kapazitaet, mut jobs) = (0, 0, 0, 0);
         for b in self.buildings.values() {
-            if b.kind == BuildingKind::Wohnen {
-                lv[(b.level as usize).clamp(1, 3) - 1] += 1;
-                kapazitaet += CAP[b.level as usize];
-            } else {
-                industrie += 1;
-                jobs += b.jobs;
+            match b.kind {
+                BuildingKind::Wohnen => {
+                    lv[(b.level as usize).clamp(1, 3) - 1] += 1;
+                    kapazitaet += CAP[b.level as usize];
+                }
+                BuildingKind::Industrie => {
+                    industrie += 1;
+                    jobs += b.jobs;
+                }
+                BuildingKind::Versorgung => {
+                    versorgung += 1;
+                    jobs += b.jobs;
+                }
             }
         }
         let plots_total = self.world.plots.len().max(1);
@@ -149,6 +159,7 @@ impl Simulation {
                 prozent: round(used as f64 / plots_total as f64 * 100.0),
                 wohngebaeude: lv,
                 industrie,
+                versorgung,
                 dichte: if wohn_bloecke > 0 {
                     r1(pop as f64 / wohn_bloecke as f64)
                 } else {
@@ -175,6 +186,7 @@ impl Simulation {
             },
             zeit: self.cal.clock_info(self.sim_ms),
             wetter: self.weather.aktuell.clone(),
+            versorgung: self.supply_stats(),
         }
     }
 }
@@ -213,9 +225,12 @@ mod tests {
                 "leistung",
                 "zeit",
                 "wetter",
+                "versorgung",
             ] {
                 assert!(v.get(key).is_some(), "{key}");
             }
+            assert!(v["versorgung"]["nahrung"].get("bauernSoll").is_some());
+            assert!(v["versorgung"]["strom"].get("auslastung").is_some());
             assert!(v["emission"].get("kgH").is_some());
             assert!(v["verkehr"].get("autosAktiv").is_some());
             assert!(v["leistung"].get("maxEinwohner").is_some());

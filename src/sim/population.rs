@@ -7,7 +7,7 @@ use super::world::{Plot, RES_DISTRICTS};
 use super::Simulation;
 use crate::config::HOUR;
 
-const RES_STREETS: [&str; 14] = [
+pub(crate) const RES_STREETS: [&str; 14] = [
     "Lindenweg",
     "Amselweg",
     "Fliederstraße",

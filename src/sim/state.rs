@@ -1,11 +1,13 @@
 //! Spielstand: Speichern und Laden im bisherigen Format (Version 3, JSON).
 //!
-//! Spielstände der Node-Fassung laden unverändert. Neu ist nur das optionale Feld
-//! `wetter` (Zustand des Zufallswetters); ältere Stände ohne das Feld starten mit
-//! frischem Wetter aus dem Seed.
+//! Spielstände der Node-Fassung laden unverändert. Neu sind die optionalen Felder
+//! `wetter` (Zustand des Zufallswetters) und `versorgung` (Lager, Müll, Bilanzen);
+//! ältere Stände starten mit frischem Wetter und gefülltem Lager. Gebäude speichern
+//! Katalogschlüssel und Variante statt Modellpfad (siehe `catalog::migrate`).
 
 use super::model::*;
 use super::paths::PathFinder;
+use super::supply::Supply;
 use super::transit::{SavedTransit, Transit};
 use super::weather::WeatherModel;
 use super::world::World;
@@ -47,6 +49,9 @@ pub struct SavedState {
     pub news: Vec<News>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wetter: Option<WeatherModel>,
+    /// Versorgung (ab M2); ältere Stände starten mit gefülltem Lager
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub versorgung: Option<Supply>,
 }
 
 fn matrix_ok(m: &[Vec<f64>]) -> bool {
@@ -93,6 +98,7 @@ impl Simulation {
             emission_rate: self.emission_rate,
             news: self.news.iter().rev().take(20).rev().cloned().collect(),
             wetter: Some(self.weather.clone()),
+            versorgung: Some(self.supply.clone()),
         }
     }
 
@@ -167,6 +173,7 @@ impl Simulation {
             }
         }
         self.weather_changed = true;
+        self.supply = s.versorgung.unwrap_or_default();
         self.residents.clear();
         self.visible.clear();
         self.queue.clear();

@@ -119,7 +119,8 @@ kann beides dorthin legen:
 - Linke Maustaste ziehen: verschieben · rechte Maustaste (oder Shift) ziehen: drehen ·
   Tasten: Pfeile/WASD, Q/E, +/−, Esc. Touch: ziehen und mit zwei Fingern zoomen/drehen.
 - Klick auf ein **Wohnhaus**: Einwohner, Berufstätige, Glück, Bewohnerliste.
-  Klick auf eine **Fabrik**: Arbeiter, Anwesende, Emission, Belegschaft.
+  Klick auf eine **Fabrik** oder ein **Versorgungsgebäude**: Aufgabe, Arbeiter, Anwesende,
+  Emission, Belegschaft.
   Klick auf eine **Person** oder ein **Auto**: Name, Alter, Beruf, Arbeitgeber, Wohnort,
   Glückszustand, aktueller Gedanke, Arbeitsweg – mit „Folgen“-Knopf.
   Klick auf eine **Bahn**: Linie, Fahrgäste. Klick auf einen **Bahnsteig**: Linien, Wartende.
@@ -127,9 +128,11 @@ kann beides dorthin legen:
 **Infoleiste oben**
 - Anzahl Einwohner, bei der Arbeit, zuhause, unterwegs
 - Luftqualität (Index 0–100 mit Ampel-Symbol) und Emission (kg CO₂/h, Tagessumme)
+- Versorgung: Nahrungsvorrat in Tagen, Auslastung von Strom und Wasser, Mangel und
+  liegen gebliebener Müll (Tooltip: Tagesbilanzen von gestern)
 - Gesellschaft: Altersstruktur, Zufriedenheit, Bebauungsdichte
 - Verlauf: Klick öffnet die Entwicklung der letzten 300 Tage (Einwohner, Zufriedenheit,
-  Luftqualität, Emission, Verkehrsmittel; auch als Tabelle)
+  Luftqualität, Emission, Strombedarf, Nahrungsvorrat, Verkehrsmittel; auch als Tabelle)
 
 **Wachstum**
 - Start als Dorf mit einfachen Häusern (City Kit Suburban), pro Stunde kommt ein Einwohner dazu.
@@ -142,6 +145,31 @@ kann beides dorthin legen:
 - Drei Wohnviertel (Lindenhof, Sonnenfeld, Rosengarten) und drei Industrieviertel
   (Eisenwerk, Chemiepark, Logistikpark) um einen Park in der Mitte. Fabriken entstehen,
   wenn Arbeitsplätze fehlen; jede Fabrik hat eine Branche mit passenden Berufen.
+  Kraftwerke baut nur die Versorgung.
+
+**Gebäudekatalog**
+- Jeder Gebäudetyp hat einen festen Schlüssel (z. B. `wohnen_2`, `fabrik_chemie`,
+  `bauernhof`) mit Größe, Farbe, Baukosten und Funktion (`src/sim/catalog.rs`).
+  Der Spielstand speichert nur Schlüssel und Variante, kein Modell.
+- Gebäude ohne Kenney-Modell (Bauernhof, Lager, Stadtwerke) erscheinen als farbiger
+  Quader. `GEBAEUDE_MODELLE=quader` oder `?quader=1` zeigt alle Gebäude als Quader.
+
+**Versorgung**
+- Nahrung: 1/5 der Einwohner sind Bauern, ein Bauer ernährt 5 Einwohner. Die Ernte
+  hängt von der Jahreszeit ab (Frühling ×1,0, Sommer ×1,2, in der Trockenzeit ×0,5,
+  Herbst ×1,5, Winter ×0,3). Überschuss kommt ins Lager (je Lager 3 Tagesbedarfe,
+  die Lebensmittelfabrik zählt als Lager); ab Sommer baut die Stadt Lager für den Winter.
+  Hofstellen werden vor Fabrikstellen besetzt.
+- Wasser: die Stadtwerke liefern für bis zu `MAX_EINWOHNER` Einwohner; Luftverschmutzung
+  senkt das um bis zu 50 % (ein Klärwerk hebt das später auf). Abwasser wird mitgezählt.
+- Strom: ein Kraftwerk versorgt 1000 Einwohner samt Arbeitsplätzen, im Sommer und Winter
+  braucht die Stadt 20 % mehr. Ab 90 % Auslastung wird ein weiteres Kraftwerk gebaut.
+- Müll wird je Viertel alle 3 Tage um 8 Uhr abgeholt; fällt die Abfuhr aus, wird sie am
+  nächsten Tag nachgeholt, bis dahin verschmutzt der Müll das Viertel.
+- Fehlt Nahrung, Wasser oder Strom, sinkt die Zufriedenheit (bis −20, −15 bzw. −10).
+- Jeden Tag entsteht eine Bilanz je Gut (Erzeugung − Verbrauch), sichtbar im Tooltip, im
+  Verlauf und im Export. Fehlende Versorgungsgebäude baut die Stadt selbst (noch ohne
+  Kosten, bis es eine Währung gibt).
 
 **Verkehr**
 - Wer höchstens 4 Häuserblocks von der Arbeit entfernt wohnt, geht zu Fuß.
@@ -297,6 +325,8 @@ src/sim/routine.rs           Tagesablauf und Wege
 src/sim/transit.rs, tram.rs  Ringbahn, Straßenbahnplanung (A* mit Abrisskosten), Fahrpläne
 src/sim/paths.rs             Wegsuche für Fußgänger und Autos
 src/sim/calendar.rs          Tag, Jahr (80 Tage), Jahreszeit
+src/sim/catalog.rs           Gebäudekatalog: Schlüssel, Quader, Baukosten, Funktion
+src/sim/supply.rs            Versorgung: Nahrung, Lager, Wasser, Abwasser, Strom, Müll
 src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
 src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser
 client/                      Browser-Ansicht (three.js): Stadt, Figuren, Bahnen, Licht, Wetter, Oberfläche

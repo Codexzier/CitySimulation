@@ -4,11 +4,12 @@ use super::catalog;
 use super::model::*;
 use super::names::{berufe, betriebsnamen, branchen_je_viertel};
 use super::population::address;
+use super::supply::FARM;
 use super::world::{World, DISTRICTS, IND_DISTRICTS};
 use super::Simulation;
 use crate::util::{clamp, round};
 
-const IND_STREETS: [&str; 6] = [
+pub(crate) const IND_STREETS: [&str; 6] = [
     "Werkstraße",
     "Industriering",
     "Hafenstraße",
@@ -43,13 +44,28 @@ const IND_SIZES: [(char, f64, f64); 20] = [
 
 impl Simulation {
     /// Baut eine Fabrik im Industrieviertel `d`; `None`, wenn kein Grundstück frei ist.
+    /// Kraftwerke (Branche Energie) baut nur die Versorgung, wenn Strom knapp wird.
     pub(crate) fn build_factory(&mut self, d: usize) -> Option<u32> {
+        self.build_factory_of(d, None)
+    }
+
+    pub(crate) fn build_factory_of(&mut self, d: usize, branche: Option<&str>) -> Option<u32> {
         let plot_id = self.world.district_plots[d]
             .iter()
             .copied()
             .find(|p| self.world.plots[*p].is_free())?;
         let (letter, sx, sz) = *self.rng.pick(&IND_SIZES);
-        let branche = *self.rng.pick(branchen_je_viertel(d));
+        let branche: &str = match branche {
+            Some(b) => b,
+            None => {
+                let pool: Vec<&str> = branchen_je_viertel(d)
+                    .iter()
+                    .copied()
+                    .filter(|b| *b != "Energie")
+                    .collect();
+                self.rng.pick(&pool)
+            }
+        };
         let jobs = clamp(round(sx * sz * 6.0), 6.0, 26.0) as u32;
         let name = format!(
             "{} {}",
@@ -82,7 +98,10 @@ impl Simulation {
     }
 
     /// Sucht Arbeit in der Nähe; baut eine Fabrik, wenn keine Stelle frei ist.
+    /// Solange Bauern fehlen, werden zuerst Stellen auf den Bauernhöfen besetzt;
+    /// sonst nimmt niemand eine weitere Stelle auf einem Hof an.
     pub(crate) fn find_job(&mut self, rid: u32) -> bool {
+        let need_farmers = self.farmers() < self.farmers_needed();
         let Some(r) = self.residents.get(&rid) else {
             return false;
         };
@@ -94,8 +113,9 @@ impl Simulation {
         };
         let hp = &self.world.plots[home.plot];
         let mut cands: Vec<(u32, f64)> = Vec::new();
+        let mut farms: Vec<(u32, f64)> = Vec::new();
         for b in self.buildings.values() {
-            if b.kind != BuildingKind::Industrie {
+            if b.kind == BuildingKind::Wohnen {
                 continue;
             }
             let free = b.jobs as i64 - b.arbeiter.len() as i64;
@@ -104,7 +124,15 @@ impl Simulation {
             }
             let p = &self.world.plots[b.plot];
             let blocks = World::blocks_between(hp.x, hp.z, p.x, p.z);
-            cands.push((b.id, free as f64 / (1.0 + blocks / 10.0)));
+            let weight = free as f64 / (1.0 + blocks / 10.0);
+            if b.key == FARM {
+                farms.push((b.id, weight));
+            } else {
+                cands.push((b.id, weight));
+            }
+        }
+        if need_farmers && !farms.is_empty() {
+            cands = farms;
         }
         if cands.is_empty() {
             let mut order: Vec<(usize, f64)> = IND_DISTRICTS
@@ -183,6 +211,12 @@ impl Simulation {
                 continue;
             }
             let (job, at_work) = (r.job, r.at_work);
+            if job
+                .and_then(|j| self.buildings.get(&j))
+                .is_some_and(|b| b.key == FARM)
+            {
+                continue; // Bauern bleiben auf dem Hof
+            }
             let Some(home) = r.home.and_then(|h| self.buildings.get(&h)) else {
                 continue;
             };
@@ -215,6 +249,7 @@ impl Simulation {
 #[cfg(test)]
 mod tests {
     use crate::sim::model::BuildingKind;
+    use crate::sim::supply::FARM;
     use crate::sim::testutil::sim;
 
     mod build_factory {
@@ -226,9 +261,18 @@ mod tests {
             let id = s.build_factory(3).expect("Fabrik");
             let b = &s.buildings[&id];
             assert_eq!(b.kind, BuildingKind::Industrie);
-            assert!(["Chemie", "Energie"].contains(&b.branche.as_deref().unwrap()));
+            // Kraftwerke baut nur die Versorgung
+            assert_eq!(b.branche.as_deref(), Some("Chemie"));
+            assert_eq!(b.key, "fabrik_chemie");
             assert!(b.name.as_ref().unwrap().ends_with("Chemiepark"));
             assert!((6..=26).contains(&b.jobs));
+        }
+
+        #[test]
+        fn power_plant_only_on_request() {
+            let mut s = sim(4);
+            let id = s.build_factory_of(3, Some("Energie")).expect("Kraftwerk");
+            assert_eq!(s.buildings[&id].key, "fabrik_energie");
         }
 
         #[test]
@@ -255,6 +299,45 @@ mod tests {
             assert!(s.buildings[&new].arbeiter.contains(&rid));
             assert_eq!(s.residents[&rid].job, Some(new));
             assert!(s.residents[&rid].beruf.is_some());
+        }
+
+        #[test]
+        fn farm_jobs_come_first_while_farmers_are_missing() {
+            let mut s = sim(6);
+            for _ in 0..30 {
+                s.spawn_resident(0.0);
+            }
+            s.plan_supply();
+            let rid = s.spawn_resident(0.0).unwrap();
+            s.quit_job(rid);
+            // alle Bauern entlassen, damit sicher welche fehlen
+            let farmers: Vec<u32> = s
+                .residents
+                .values()
+                .filter(|r| r.job.is_some_and(|j| s.buildings[&j].key == FARM))
+                .map(|r| r.id)
+                .collect();
+            for f in farmers {
+                s.quit_job(f);
+            }
+            assert!(s.find_job(rid));
+            let job = s.residents[&rid].job.unwrap();
+            assert_eq!(s.buildings[&job].key, FARM);
+            assert_eq!(s.buildings[&job].kind, BuildingKind::Versorgung);
+        }
+
+        #[test]
+        fn no_extra_farmers_when_enough() {
+            let mut s = sim(6);
+            s.recruit_farmers();
+            assert!(s.farmers() >= s.farmers_needed());
+            let rid = s.spawn_resident(0.0).unwrap();
+            s.quit_job(rid);
+            // 9 Einwohner → 2 Bauern nötig; ist das erfüllt, geht niemand mehr auf den Hof
+            assert!(s.farmers() >= s.farmers_needed());
+            assert!(s.find_job(rid));
+            let job = s.residents[&rid].job.unwrap();
+            assert_ne!(s.buildings[&job].key, FARM);
         }
 
         #[test]

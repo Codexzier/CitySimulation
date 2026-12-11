@@ -5,7 +5,12 @@ use super::stats::Stats;
 use super::world::DISTRICTS;
 use super::Simulation;
 use crate::config::DAY;
-use crate::util::{clamp, round};
+use crate::util::{clamp, r1, round};
+
+/// Abzug an Zufriedenheit bei vollem Mangel (Annahme; Spezifikation: „Mangel senkt Glück“)
+pub const MANGEL_NAHRUNG: f64 = 20.0;
+pub const MANGEL_WASSER: f64 = 15.0;
+pub const MANGEL_STROM: f64 = 10.0;
 
 impl Simulation {
     /// Jede Stunde des Tag-Nacht-Zyklus.
@@ -110,6 +115,11 @@ impl Simulation {
         if r.trauer != 0.0 {
             h -= 15.0 * (-(now - r.trauer) / (3.0 * DAY)).exp();
         }
+        // Versorgungsmangel (Anteil des ungedeckten Bedarfs)
+        let m = &self.supply.mangel;
+        h -= MANGEL_NAHRUNG * m.nahrung.min(1.0)
+            + MANGEL_WASSER * m.wasser.min(1.0)
+            + MANGEL_STROM * m.strom.min(1.0);
         let h = clamp(h, 0.0, 100.0);
         self.set_resident(rid, |r| {
             r.glueck = clamp(r.glueck + (h - r.glueck) * 0.35, 0.0, 100.0)
@@ -119,7 +129,9 @@ impl Simulation {
     /// Jede volle Stunde: Wetter, Verlauf, Tagesabschluss.
     pub(crate) fn on_hour(&mut self, t: f64) {
         self.update_weather();
+        self.supply_hour(t);
         let st = self.compute_stats();
+        let v = &st.versorgung;
         let sample = HourSample {
             t,
             einwohner: st.einwohner,
@@ -128,6 +140,9 @@ impl Simulation {
             emission: round(st.emission.kg_h),
             arbeitslose: st.arbeitslose,
             unterwegs: st.unterwegs,
+            nahrung: v.nahrung.tage,
+            strom: v.strom.auslastung,
+            wasser: v.wasser.auslastung,
         };
         self.history.stunden.push(sample.clone());
         if self.history.stunden.len() > 24 * 7 {
@@ -151,6 +166,7 @@ impl Simulation {
         let n = f64::from(acc.samples.max(1));
         let trips = (acc.fuss + acc.auto + acc.bahn).max(1.0);
         let lv = st.bebauung.wohngebaeude;
+        let supply = self.close_supply_day();
         let day = DaySample {
             tag: round(t / DAY) as i64,
             datum: self.clock.now().format("%Y-%m-%d").to_string(),
@@ -171,6 +187,11 @@ impl Simulation {
             fuss: round((acc.fuss / trips) * 100.0),
             auto: round((acc.auto / trips) * 100.0),
             bahn: round((acc.bahn / trips) * 100.0),
+            nahrung: st.versorgung.nahrung.tage,
+            nahrung_bilanz: r1(supply.nahrung.bilanz()),
+            nahrung_fehlend: r1(supply.nahrung.fehlend),
+            strom: st.versorgung.strom.auslastung,
+            bauern: st.versorgung.nahrung.bauern,
         };
         self.history.tage.push(day.clone());
         while self.history.tage.len() > self.cfg.historie_tage {
@@ -230,6 +251,36 @@ mod tests {
                 s.update_happiness(rid);
             }
             assert!(s.residents[&rid].glueck < 60.0);
+        }
+
+        #[test]
+        fn shortage_lowers_happiness() {
+            let mut a = sim(11);
+            let mut b = sim(11);
+            let rid = *a.residents.keys().next().unwrap();
+            b.supply.mangel.nahrung = 1.0;
+            b.supply.mangel.strom = 0.5;
+            for _ in 0..10 {
+                a.update_happiness(rid);
+                b.update_happiness(rid);
+            }
+            let (ga, gb) = (a.residents[&rid].glueck, b.residents[&rid].glueck);
+            // voller Nahrungsmangel −20, halber Strommangel −5
+            assert!((ga - gb - 25.0).abs() < 1.0, "{ga} vs {gb}");
+        }
+
+        #[test]
+        fn shortage_counts_at_most_fully() {
+            let mut a = sim(11);
+            let mut b = sim(11);
+            let rid = *a.residents.keys().next().unwrap();
+            a.supply.mangel.wasser = 1.0;
+            b.supply.mangel.wasser = 9.0;
+            for _ in 0..10 {
+                a.update_happiness(rid);
+                b.update_happiness(rid);
+            }
+            assert_eq!(a.residents[&rid].glueck, b.residents[&rid].glueck);
         }
 
         #[test]

@@ -3,6 +3,7 @@
 use super::catalog;
 use super::model::*;
 use super::names::EMOTES;
+use super::supply;
 use super::transit::LineKind;
 use super::world::DISTRICTS;
 use super::Simulation;
@@ -236,14 +237,27 @@ impl Simulation {
                 .filter_map(|id| self.residents.get(id))
                 .collect();
             let branche = b.branche.clone().unwrap_or_default();
+            let typ = catalog::get(&b.key);
+            let art = match b.kind {
+                BuildingKind::Versorgung => "Versorgung".to_string(),
+                _ if b.key == supply::POWER_PLANT => "Kraftwerk".to_string(),
+                _ => format!("Industrie ({branche})"),
+            };
+            let emission = if b.kind == BuildingKind::Industrie {
+                json!(round(2.0 + 1.2 * f64::from(b.anwesend)) as i64)
+            } else {
+                Value::Null
+            };
             json!({
                 "titel": b.name,
-                "art": format!("Industrie ({branche})"),
+                "art": art,
                 "branche": branche,
+                "schluessel": b.key,
+                "funktion": typ.map(|t| t.funktion),
                 "arbeiter": workers.len(),
                 "jobs": b.jobs,
                 "anwesend": b.anwesend,
-                "emission": round(2.0 + 1.2 * f64::from(b.anwesend)) as i64,
+                "emission": emission,
                 "glueck": avg(&workers),
                 "personen": workers.iter().take(20).map(|r| self.person_short(r)).collect::<Vec<_>>(),
             })
@@ -434,6 +448,18 @@ mod tests {
                 .any(|x| x["id"] == rid));
             assert_eq!(s.info("station", "0").unwrap()["art"], "Bahnhof (Ringbahn)");
             assert_eq!(s.info("fahrzeug", "1:0").unwrap()["titel"], "Ringbahn");
+        }
+
+        #[test]
+        fn supply_building_shows_function_and_workers() {
+            let s = sim(16);
+            let farm = s.buildings.values().find(|b| b.key == "bauernhof").unwrap();
+            let v = s.info("gebaeude", &farm.id.to_string()).unwrap();
+            assert_eq!(v["art"], "Versorgung");
+            assert_eq!(v["schluessel"], "bauernhof");
+            assert_eq!(v["jobs"], 20);
+            assert!(v["emission"].is_null());
+            assert!(v["arbeiter"].as_u64().unwrap() >= 1);
         }
 
         #[test]
