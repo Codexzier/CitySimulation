@@ -9,7 +9,6 @@ use super::tech::Ziel;
 use super::transit::Transit;
 use super::world::{World, ROAD};
 use super::Simulation;
-use crate::config::DAY;
 use crate::util::{r2, round};
 use std::f64::consts::PI;
 
@@ -29,15 +28,22 @@ impl Simulation {
         let t = at.unwrap_or(self.sim_ms).max(self.sim_ms);
         let h = self.cal.hod(t);
         let ci = self.cal.cycle_index(t);
-        // Angestellte im Homeoffice bleiben zu Hause wie Rentner
-        let working = r.job.is_some() && self.phase(r) != Phase::Rente && !self.homeoffice(r);
+        // Kleine Kinder bleiben zu Hause
+        if self.phase(r) == Phase::Kind {
+            let at = self.cal.next_hod(t, self.rng.range(8.6, 12.0));
+            return self.schedule(rid, at, Action::Plan);
+        }
+        // Angestellte im Homeoffice bleiben zu Hause wie Rentner; Schüler und
+        // Studierende gehen zur Schule bzw. Universität
+        let working = self.workplace(r).is_some();
+        let (schicht, start, _) = self.duty_hours(r);
         let bad = self.weather.aktuell.typ.is_bad();
         // Metaversum-Erlebnisse: Freizeitwege seltener
         let leisure_factor = (1.0 + self.effect(Ziel::Freizeitwege)).max(0.0);
         let leisure_chance = (if bad { 0.15 } else { 0.4 })
             * (if self.perf.gedrosselt { 0.3 } else { 1.0 })
             * leisure_factor;
-        let (schicht, start, freizeit, ausfluege) = (r.schicht, r.start, r.freizeit, r.ausfluege);
+        let (freizeit, ausfluege) = (r.freizeit, r.ausfluege);
         if working {
             let evening = if schicht == Schicht::Tag {
                 (14.5..20.5).contains(&h)
@@ -93,6 +99,47 @@ impl Simulation {
     /// Schichtlänge in Stunden (Gewerkschaften: eine Stunde kürzer).
     pub fn shift_hours(&self) -> f64 {
         (8.0 + self.effect(Ziel::Schichtdauer)).max(4.0)
+    }
+
+    /// Wohin jemand täglich geht: Schule oder Universität, sonst die Arbeitsstelle
+    /// (nicht im Homeoffice, nicht in Rente).
+    pub fn workplace(&self, r: &Resident) -> Option<u32> {
+        match self.phase(r) {
+            Phase::Schule | Phase::Studium => r.schule,
+            p if p.works() && !self.homeoffice(r) => r.job,
+            _ => None,
+        }
+        .filter(|b| self.buildings.contains_key(b))
+    }
+
+    /// Schicht, Beginn und Dauer in Stunden: Schule 7:36 für 5 Stunden,
+    /// Universität 8 Uhr für 6 Stunden, sonst die eigene Schicht.
+    pub fn duty_hours(&self, r: &Resident) -> (Schicht, f64, f64) {
+        match self.phase(r) {
+            Phase::Schule => (Schicht::Tag, 7.6, 5.0),
+            Phase::Studium => (Schicht::Tag, 8.0, 6.0),
+            _ => (r.schicht, r.start, self.shift_hours()),
+        }
+    }
+
+    /// Verlässt Arbeitsplatz, Schule oder Universität (Anwesenheit zählen).
+    pub(crate) fn leave_workplace(&mut self, rid: u32) {
+        let Some(r) = self.residents.get_mut(&rid) else {
+            return;
+        };
+        if !r.at_work {
+            return;
+        }
+        r.at_work = false;
+        let at = r
+            .place
+            .as_ref()
+            .filter(|p| p.kind == PlaceKind::Gebaeude)
+            .map(|p| p.id)
+            .or(r.job);
+        if let Some(b) = at.and_then(|j| self.buildings.get_mut(&j)) {
+            b.anwesend = b.anwesend.saturating_sub(1);
+        }
     }
 
     pub(crate) fn set_resident(&mut self, rid: u32, f: impl FnOnce(&mut Resident)) {
@@ -212,18 +259,17 @@ impl Simulation {
         let Some(r) = self.residents.get(&rid) else {
             return;
         };
-        let (job, home) = (r.job, r.home);
-        let is_rente = self.phase(r) == Phase::Rente;
+        let (home, wp) = (r.home, self.workplace(r));
+        let (_, _, duty) = self.duty_hours(r);
+        let employed = self.phase(r).works();
+        let job = if employed { wp } else { None };
         let from = self.current_place(rid);
         let to = match purpose {
             Purpose::Work => {
-                let Some(job) = job
-                    .filter(|j| self.buildings.contains_key(j))
-                    .filter(|_| !is_rente)
-                else {
+                let Some(wp) = wp else {
                     return self.plan_from_home(rid, None);
                 };
-                self.building_place(job)
+                self.building_place(wp)
             }
             Purpose::Home => {
                 let Some(home) = home.filter(|h| self.buildings.contains_key(h)) else {
@@ -237,13 +283,7 @@ impl Simulation {
             let at = self.sim_ms + self.cal.hod_ms(1.0);
             return self.schedule(rid, at, Action::Plan);
         };
-        let was_at_work = self.residents.get(&rid).map(|r| r.at_work).unwrap_or(false);
-        if was_at_work {
-            if let Some(b) = job.and_then(|j| self.buildings.get_mut(&j)) {
-                b.anwesend = b.anwesend.saturating_sub(1);
-            }
-            self.set_resident(rid, |r| r.at_work = false);
-        }
+        self.leave_workplace(rid);
         let (mut legs, mode) = self.plan_legs(rid, &from, &to);
         if purpose == Purpose::Leisure && matches!(to.kind, PlaceKind::Park | PlaceKind::Bummel) {
             let stay = if to.kind == PlaceKind::Park {
@@ -273,16 +313,16 @@ impl Simulation {
             dep: 0.0,
         };
         if purpose == Purpose::Work {
-            self.mode_ema.add(mode, 1.0);
-            match mode {
-                TravelMode::Fuss => self.day_acc.fuss += 1.0,
-                TravelMode::Auto => self.day_acc.auto += 1.0,
-                TravelMode::Bahn => self.day_acc.bahn += 1.0,
+            // Verkehrsanteile zählen nur Berufswege
+            if employed {
+                self.mode_ema.add(mode, 1.0);
+                match mode {
+                    TravelMode::Fuss => self.day_acc.fuss += 1.0,
+                    TravelMode::Auto => self.day_acc.auto += 1.0,
+                    TravelMode::Bahn => self.day_acc.bahn += 1.0,
+                }
             }
-            trip.work_end = now
-                + self
-                    .cal
-                    .hod_ms(self.shift_hours() + self.rng.range(-0.3, 0.4));
+            trip.work_end = now + self.cal.hod_ms(duty + self.rng.range(-0.3, 0.4));
             if mode == TravelMode::Auto {
                 let hd = home.and_then(|h| self.buildings.get(&h)).map(|b| b.d);
                 let jd = job.and_then(|j| self.buildings.get(&j)).map(|b| b.d);
@@ -305,7 +345,12 @@ impl Simulation {
         let Some(r) = self.residents.get(&rid) else {
             return (Vec::new(), TravelMode::Fuss);
         };
-        let (mut has_car, eco) = (r.auto, r.eco);
+        // Schüler und Studierende fahren nicht selbst
+        let phase = self.phase(r);
+        let (mut has_car, eco) = (
+            r.auto && phase.works() || phase == Phase::Rente && r.auto,
+            r.eco,
+        );
         // Carsharing: ein Teil der Autobesitzer lässt das Auto stehen
         let autos = self.effect(Ziel::Autos);
         if has_car && autos < 0.0 {
@@ -380,7 +425,7 @@ impl Simulation {
         let old = self
             .residents
             .get(&rid)
-            .map(|r| self.age_days(r) > self.cfg.lebensdauer_min_ms / DAY)
+            .map(|r| self.phase(r) == Phase::Rente)
             .unwrap_or(false);
         let slow = if old { 1.3 } else { 1.0 };
         Leg::Walk {
@@ -434,15 +479,8 @@ impl Simulation {
             return self.arrive(rid);
         };
         let t = self.sim_ms;
-        let (m, car_model, is_park) = match self.residents.get(&rid) {
-            Some(r) => (
-                r.m,
-                r.car,
-                r.trip
-                    .as_ref()
-                    .map(|t| t.to.kind == PlaceKind::Park)
-                    .unwrap_or(false),
-            ),
+        let (m, car_model) = match self.residents.get(&rid) {
+            Some(r) => (r.m, r.car),
             None => return,
         };
         match leg {
@@ -565,9 +603,6 @@ impl Simulation {
                     d: round(dur),
                 };
                 self.show(rid, msg, Ctx::Park);
-                if is_park {
-                    self.park_encounter(rid);
-                }
                 self.schedule(rid, t + dur, Action::Leg);
             }
         }
@@ -593,11 +628,7 @@ impl Simulation {
         let now = self.sim_ms;
         match tr.purpose {
             Purpose::Work => {
-                let job = self
-                    .residents
-                    .get(&rid)
-                    .and_then(|r| r.job)
-                    .filter(|j| self.buildings.contains_key(j));
+                let job = self.residents.get(&rid).and_then(|r| self.workplace(r));
                 let Some(job) = job else {
                     self.set_resident(rid, |r| {
                         r.pendel = (now - tr.start) / 1000.0;
@@ -718,6 +749,40 @@ mod tests {
                 .wirkung
                 .insert(crate::sim::tech::Ziel::Schichtdauer, -10.0);
             assert_eq!(s.shift_hours(), 4.0);
+        }
+    }
+
+    mod workplace {
+        use crate::sim::model::Phase;
+        use crate::sim::testutil::sim;
+
+        #[test]
+        fn pupils_go_to_school_and_workers_to_their_job() {
+            let mut s = sim(51);
+            let rid = *s.residents.keys().next().unwrap();
+            let job = s.residents[&rid].job;
+            assert!(job.is_some());
+            assert_eq!(s.workplace(&s.residents[&rid]), job);
+            let school = s.build_public("schule").unwrap();
+            let mut r = s.residents[&rid].clone();
+            s.set_age(&mut r, 8.0);
+            r.schule = Some(school);
+            assert_eq!(s.phase(&r), Phase::Schule);
+            assert_eq!(s.workplace(&r), Some(school));
+            assert_eq!(s.duty_hours(&r).2, 5.0);
+        }
+
+        #[test]
+        fn small_children_and_retirees_stay_without_duty() {
+            let s = sim(51);
+            let rid = *s.residents.keys().next().unwrap();
+            let mut r = s.residents[&rid].clone();
+            s.set_age(&mut r, 2.0);
+            assert_eq!(s.workplace(&r), None);
+            let ld = s.lifespan_days(&r);
+            s.set_age(&mut r, ld * 0.9);
+            assert_eq!(s.phase(&r), Phase::Rente);
+            assert_eq!(s.workplace(&r), None);
         }
     }
 }

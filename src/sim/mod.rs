@@ -9,12 +9,14 @@ pub mod catalog;
 pub mod emotes;
 pub mod environment;
 pub mod hourly;
+pub mod life;
 pub mod model;
 pub mod names;
 pub mod paths;
 pub mod population;
 pub mod research;
 pub mod routine;
+pub mod social;
 pub mod state;
 pub mod stats;
 pub mod supply;
@@ -91,6 +93,10 @@ pub struct Simulation {
     pub supply: supply::Supply,
     /// Forschungsstand (Baustein B4)
     pub research: research::Research,
+    /// Einwohnerleben: Reisende, Rekorde, Aussterben (Baustein B5)
+    pub life: life::Life,
+    /// Nähe zwischen Einwohnern (Baustein B5)
+    pub social: social::Social,
 
     pub seed: u32,
     pub rng: Rng,
@@ -153,6 +159,8 @@ impl Simulation {
             news: Vec::new(),
             supply: supply::Supply::default(),
             research: research::Research::default(),
+            life: life::Life::default(),
+            social: social::Social::default(),
             seed: 0,
             rng,
             blocks: cfg.stadt_bloecke,
@@ -228,7 +236,14 @@ impl Simulation {
         ));
     }
 
+    /// Gründet eine neue Stadt mit `START_EINWOHNER` Einwohnern in Haushalten.
     pub fn create(&mut self) {
+        let n = self.cfg.start_einwohner;
+        self.create_with(|s| s.populate_start(n));
+    }
+
+    /// Gründung mit eigener Startbevölkerung (Tests setzen Einzelpersonen ein).
+    pub(crate) fn create_with(&mut self, populate: impl FnOnce(&mut Self)) {
         self.seed = self.cfg.seed.unwrap_or_else(random_seed);
         self.rng = Rng::new(self.seed ^ 0x5bd1_e995);
         self.blocks = self.cfg.stadt_bloecke;
@@ -249,9 +264,15 @@ impl Simulation {
         self.plan_supply();
         self.research = research::Research::default();
         self.plan_research();
-        for _ in 0..self.cfg.start_einwohner {
-            let age = self.rng.range(0.0, 0.5) * self.cfg.lebensdauer_min_ms;
-            self.spawn_resident(age);
+        self.life = life::Life::default();
+        self.social = social::Social::default();
+        populate(self);
+        self.life.hoechstzahl = self.residents.len();
+        self.life.hoechst_t = 0.0;
+        // Rathaus, Schulen, Universität; Schüler bekommen ihre Schule
+        self.plan_education();
+        for rid in self.residents.keys().copied().collect::<Vec<_>>() {
+            self.assign_education(rid);
         }
         // Bauernhöfe für 1/5 der Einwohner, Lager zum Start gefüllt
         self.start_supply();
@@ -289,17 +310,6 @@ impl Simulation {
 
     pub fn age_days(&self, r: &Resident) -> f64 {
         (self.sim_ms - r.geb) / DAY
-    }
-
-    pub fn phase(&self, r: &Resident) -> Phase {
-        let age = self.sim_ms - r.geb;
-        if age >= self.cfg.lebensdauer_min_ms * 0.9 {
-            Phase::Rente
-        } else if age < self.cfg.lebensdauer_min_ms * 0.08 {
-            Phase::Azubi
-        } else {
-            Phase::Arbeit
-        }
     }
 
     pub fn phase_of(&self, rid: u32) -> Option<Phase> {

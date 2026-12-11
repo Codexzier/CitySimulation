@@ -43,11 +43,79 @@ pub enum BuildingKind {
     Oeffentlich,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Lebensphase (Spezifikation Einwohner): Jugend in festen Tagen, Beruf bis 85 %
+/// der eigenen Lebensdauer, danach Rente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Phase {
-    Azubi,
-    Arbeit,
+    Kind,
+    Schule,
+    Ausbildung,
+    Studium,
+    Beruf,
     Rente,
+}
+
+impl Phase {
+    /// Darf eine Stelle haben (Ausbildung im Betrieb oder Beruf).
+    pub fn works(self) -> bool {
+        matches!(self, Phase::Ausbildung | Phase::Beruf)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Phase::Kind => "Kind",
+            Phase::Schule => "Schule",
+            Phase::Ausbildung => "Ausbildung",
+            Phase::Studium => "Studium",
+            Phase::Beruf => "Berufsleben",
+            Phase::Rente => "Ruhestand",
+        }
+    }
+}
+
+/// Familienstand; „in Beziehung“ und „verheiratet“ haben einen Partner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Familienstand {
+    #[default]
+    Ledig,
+    Beziehung,
+    Verheiratet,
+    Getrennt,
+    Verwitwet,
+}
+
+impl Familienstand {
+    pub fn name(self) -> &'static str {
+        match self {
+            Familienstand::Ledig => "ledig",
+            Familienstand::Beziehung => "in Beziehung",
+            Familienstand::Verheiratet => "verheiratet",
+            Familienstand::Getrennt => "getrennt",
+            Familienstand::Verwitwet => "verwitwet",
+        }
+    }
+}
+
+/// Interessenkategorien (Spezifikation Einwohner, Frage 5)
+pub const INTERESSEN: [&str; 5] = ["Technik", "Handwerk", "Musik", "Bildung", "Sport"];
+/// kein zweites Interesse
+pub const KEIN_INTERESSE: u8 = 255;
+
+/// Feste Eigenschaften 0–100, bei Geburt aus dem Mittel der Eltern ± 10.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Traits {
+    pub sozial: u8,
+    pub beschaeftigung: u8,
+    pub begabung: u8,
+    pub fitness: u8,
+    pub ehrgeiz: u8,
+    pub familie: u8,
+    /// 1–2 Interessen (Index in `INTERESSEN`, zweites ggf. `KEIN_INTERESSE`)
+    pub interessen: [u8; 2],
+    /// sucht eine Partnerin oder einen Partner des gleichen Geschlechts
+    #[serde(default)]
+    pub gleich: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -188,6 +256,36 @@ pub struct Resident {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ausfluege: Option<u32>,
     pub emo: Option<Emo>,
+    /// feste Eigenschaften (ab M3; ältere Stände bekommen beim Laden Zufallswerte)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eig: Option<Traits>,
+    #[serde(default)]
+    pub stand: Familienstand,
+    /// seit wann das Paar besteht (Simulationszeit)
+    #[serde(default)]
+    pub paar_seit: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub eltern: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kinder: Vec<u32>,
+    /// Zeitpunkt der letzten Geburt oder Adoption
+    #[serde(default)]
+    pub letztes_kind: f64,
+    /// Studium statt Ausbildung
+    #[serde(default)]
+    pub studium: bool,
+    /// Dauer von Ausbildung oder Studium in Tagen (0 = noch nicht festgelegt)
+    #[serde(default)]
+    pub bildung_tage: f64,
+    /// Schule oder Universität
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schule: Option<u32>,
+    /// Adoptionsantrag im Rathaus seit (0 = keiner)
+    #[serde(default)]
+    pub antrag: f64,
+    /// Generation (Startbürger 1)
+    #[serde(default)]
+    pub gen: u16,
     #[serde(skip)]
     pub seq: u64,
     #[serde(skip)]
@@ -333,6 +431,21 @@ pub struct DaySample {
     pub strom: f64,
     #[serde(default)]
     pub bauern: usize,
+    /// Einwohnerleben (ab M3)
+    #[serde(default)]
+    pub geburten: u32,
+    #[serde(default)]
+    pub auswanderer: u32,
+    #[serde(default)]
+    pub paare: usize,
+    #[serde(default)]
+    pub ehen: usize,
+    /// Kinder, Schüler, Azubis und Studierende, Berufstätige, Rentner
+    #[serde(default)]
+    pub phasen: [usize; 5],
+    /// Freunde je Einwohner im Mittel
+    #[serde(default, serialize_with = "ser_num")]
+    pub freunde: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -356,6 +469,10 @@ pub struct DayAcc {
     pub tode: u32,
     #[serde(default)]
     pub zuzuege: u32,
+    #[serde(default)]
+    pub geburten: u32,
+    #[serde(default)]
+    pub auswanderer: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -435,12 +552,15 @@ pub enum Event {
     Forschung {
         stand: crate::sim::research::ResearchSummary,
     },
+    /// Die Stadt ist ausgestorben: Browser zeigen die Endauswertung
+    #[serde(rename = "ende")]
+    Ende {},
     #[serde(rename = "hist")]
     Hist {
         #[serde(skip_serializing_if = "Option::is_none")]
         stunde: Option<HourSample>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        tag: Option<DaySample>,
+        tag: Option<Box<DaySample>>,
     },
 }
 

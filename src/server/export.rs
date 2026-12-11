@@ -9,11 +9,12 @@ use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-pub const FILES: [&str; 4] = [
+pub const FILES: [&str; 5] = [
     "stadt_aktuell.json",
     "stadt_historie.json",
     "stadt_ereignisse.json",
     "stadt_karte.svg",
+    "stadt_endauswertung.json",
 ];
 
 /// Ergebnis eines Exports.
@@ -178,9 +179,11 @@ pub fn export_files(sim: &Simulation) -> Vec<(&'static str, String)> {
         "luftqualitaet": st["luft"]["index"],
         "luftqualitaet_text": st["luft"]["text"],
         "emission_kg_h": st["emission"]["kgH"],
-        "altersstruktur_tage": {
-            "0-9": alter[0], "10-19": alter[1], "20-29": alter[2], "30-39": alter[3], "40+": alter[4]
+        "lebensphasen": {
+            "kinder": alter[0], "schueler": alter[1], "azubis_studierende": alter[2],
+            "berufstaetige": alter[3], "rentner": alter[4]
         },
+        "leben": st["leben"],
         "gebaeude": {
             "einfamilienhaeuser": geb["wohngebaeude"][0],
             "mehrfamilienhaeuser": geb["wohngebaeude"][1],
@@ -214,6 +217,7 @@ pub fn export_files(sim: &Simulation) -> Vec<(&'static str, String)> {
         (FILES[1], pretty(&historie)),
         (FILES[2], pretty(&ereignisse)),
         (FILES[3], build_svg(sim)),
+        (FILES[4], pretty(&sim.final_report())),
     ]
 }
 
@@ -305,7 +309,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn produces_four_files_with_expected_fields() {
+        fn produces_five_files_with_expected_fields() {
             let s = sim(4);
             let files = export_files(&s);
             assert_eq!(

@@ -592,7 +592,7 @@ impl Simulation {
         let mut jobless = Vec::new();
         let mut factory = Vec::new();
         for r in self.residents.values() {
-            if r.home.is_none() || self.phase(r) == Phase::Rente || r.at_work {
+            if r.home.is_none() || !self.phase(r).works() || r.at_work {
                 continue;
             }
             match r.job.and_then(|j| self.buildings.get(&j)) {

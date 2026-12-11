@@ -2,11 +2,10 @@
 
 use super::catalog;
 use super::model::*;
-use super::names::{NACHNAMEN, VORNAMEN_M, VORNAMEN_W};
 use super::tech::Ziel;
 use super::world::{Plot, RES_DISTRICTS};
 use super::Simulation;
-use crate::config::HOUR;
+use crate::config::{ZuzugModus, DAY, HOUR};
 
 pub(crate) const RES_STREETS: [&str; 14] = [
     "Lindenweg",
@@ -32,94 +31,38 @@ pub fn address(plot: &Plot, streets: &[&str]) -> String {
 }
 
 impl Simulation {
-    /// Neuer Einwohner (Zuzug oder Gründung) mit Alter `age` in ms. `None`, wenn kein Wohnraum frei ist.
+    /// Neuer erwachsener Einwohner (Zuzug): Berufsstart plus einen halben Tag plus
+    /// `age` ms alt, mit Zufallseigenschaften. `None`, wenn kein Wohnraum frei ist.
     pub fn spawn_resident(&mut self, age: f64) -> Option<u32> {
+        self.spawn_adult(age, true)
+    }
+
+    /// Wie `spawn_resident`; ohne `allow_build` nur in eine freie Wohnung.
+    pub(crate) fn spawn_adult(&mut self, age: f64, allow_build: bool) -> Option<u32> {
         let female = self.rng.chance(0.5);
-        let id = self.next_rid;
-        self.next_rid += 1;
-        let vn = self
-            .rng
-            .pick(if female {
-                &VORNAMEN_W[..]
-            } else {
-                &VORNAMEN_M[..]
-            })
-            .to_string();
-        let nn = self.rng.pick(&NACHNAMEN).to_string();
-        let m = if female {
-            self.rng.int(0, 5)
-        } else {
-            self.rng.int(6, 11)
-        } as u32;
-        let car = if self.rng.chance(0.06) {
-            6
-        } else {
-            self.rng.int(0, 5) as u32
-        };
-        let geb = self.sim_ms - age;
-        let tod = geb
-            + self
-                .rng
-                .range(self.cfg.lebensdauer_min_ms, self.cfg.lebensdauer_max_ms);
-        let glueck = 62.0 + self.rng.range(-8.0, 8.0);
-        let schicht = if self.rng.chance(0.12) {
-            Schicht::Nacht
-        } else {
-            Schicht::Tag
-        };
-        let eco = self.rng.next();
-        let auto = self.rng.chance(0.85);
-        let start = if schicht == Schicht::Tag {
-            self.rng.range(5.8, 8.2)
-        } else {
-            self.rng.range(20.8, 21.6)
-        };
-        let mut r = Resident {
-            id,
-            vn,
-            nn,
-            w: female,
-            m,
-            car,
-            geb,
-            tod,
-            home: None,
-            job: None,
-            beruf: None,
-            glueck,
-            partner: None,
-            ort: Ort::Home,
-            schicht,
-            start,
-            eco,
-            auto,
-            modus: None,
-            pendel: 0.0,
-            stau: 0.0,
-            umzug: 0.0,
-            trauer: 0.0,
-            freizeit: -1,
-            ausfluege: None,
-            emo: None,
-            seq: 0,
-            trip: None,
-            place: None,
-            at_work: false,
-        };
-        let Some(home) = self.place_resident(id, None) else {
-            self.next_rid -= 1;
+        let eig = self.random_traits();
+        let next = self.next_rid;
+        let mut r = self.make_resident(female, eig, None);
+        let uni = self.count_key(super::life::UNI) > 0;
+        self.decide_education(&mut r, uni);
+        let start = self.career_start_days(&r);
+        self.set_age(&mut r, start + 0.5 + age / DAY);
+        let Some(home) = self.find_home(1, None, allow_build) else {
+            self.next_rid = next;
             return None;
         };
-        r.home = Some(home);
-        self.residents.insert(id, r);
-        self.find_job(id);
-        let at = self.sim_ms + self.rng.range(0.0, 20_000.0);
-        self.plan_from_home(id, Some(at));
-        Some(id)
+        Some(self.add_resident(r, home))
     }
 
     pub fn remove_resident(&mut self, rid: u32, tod: bool) {
+        if !self.residents.contains_key(&rid) {
+            return;
+        }
+        if tod {
+            self.note_death(rid);
+        }
         self.end_trip_state(rid);
+        self.social.remove_person(rid);
         let Some(r) = self.residents.get(&rid) else {
             return;
         };
@@ -132,6 +75,7 @@ impl Simulation {
             let now = self.sim_ms;
             if let Some(p) = self.residents.get_mut(&pid) {
                 p.partner = None;
+                p.paar_seit = 0.0;
                 if tod {
                     p.trauer = now;
                     if self.visible.contains_key(&pid) {
@@ -187,6 +131,7 @@ impl Simulation {
         }
         if !dead.is_empty() {
             self.day_acc.tode += dead.len() as u32;
+            self.check_extinction();
         }
     }
 
@@ -200,8 +145,23 @@ impl Simulation {
         }
     }
 
+    /// Zuzug je nach `ZUZUG_MODUS`: aus (nur Geburten), selten (höchstens einer am
+    /// Tag, nur bei freier Wohnung und freier Stelle) oder stündlich wie früher.
     pub(crate) fn immigration(&mut self, dt_sim: f64) {
-        let rate = self.cfg.einwohner_pro_stunde * (1.0 + self.effect(Ziel::Zuzug));
+        let boost = 1.0 + self.effect(Ziel::Zuzug);
+        let (rate, selten) = match self.cfg.zuzug_modus {
+            ZuzugModus::Aus => {
+                if self.zuzug.aktiv || self.zuzug.grund.is_empty() {
+                    self.zuzug = Zuzug {
+                        aktiv: false,
+                        grund: "nur Geburten".into(),
+                    };
+                }
+                return;
+            }
+            ZuzugModus::Selten => (boost / 24.0, true),
+            ZuzugModus::Stuendlich => (self.cfg.einwohner_pro_stunde * boost, false),
+        };
         self.immigration_acc += (dt_sim / HOUR) * rate;
         let mut guard = 0;
         while self.immigration_acc >= 1.0 && guard < 500 {
@@ -220,7 +180,15 @@ impl Simulation {
                 self.immigration_acc = self.immigration_acc.min(1.0);
                 return;
             }
-            let Some(rid) = self.spawn_resident(0.0) else {
+            if selten && !self.free_jobs() {
+                self.zuzug = Zuzug {
+                    aktiv: false,
+                    grund: "keine Stelle frei".into(),
+                };
+                self.immigration_acc = self.immigration_acc.min(1.0);
+                return;
+            }
+            let Some(rid) = self.spawn_adult(0.0, !selten) else {
                 self.zuzug = Zuzug {
                     aktiv: false,
                     grund: "kein Wohnraum frei".into(),
@@ -240,6 +208,13 @@ impl Simulation {
         }
     }
 
+    /// Gibt es irgendwo eine freie Stelle (ohne neue Fabrik)?
+    pub fn free_jobs(&self) -> bool {
+        self.buildings
+            .values()
+            .any(|b| b.kind != BuildingKind::Wohnen && (b.arbeiter.len() as u32) < b.jobs)
+    }
+
     // ======================================================================= Wohnen
     pub fn district_population(&self, d: usize) -> usize {
         self.buildings
@@ -251,6 +226,25 @@ impl Simulation {
 
     /// Sucht eine Wohnung (bevorzugt im Viertel `prefer`) und trägt den Einwohner ein.
     pub(crate) fn place_resident(&mut self, rid: u32, prefer: Option<usize>) -> Option<u32> {
+        let bid = self.housing_for(1, prefer, true, None)?;
+        if let Some(b) = self.buildings.get_mut(&bid) {
+            b.bewohner.push(rid);
+        }
+        if let Some(r) = self.residents.get_mut(&rid) {
+            r.home = Some(bid);
+        }
+        Some(bid)
+    }
+
+    /// Wohnung mit `n` freien Plätzen, Viertel mit wenig Einwohnern zuerst (`prefer`
+    /// vor allen), nie `exclude`. Mit `allow_build` werden Häuser gebaut oder aufgestockt.
+    pub(crate) fn housing_for(
+        &mut self,
+        n: usize,
+        prefer: Option<usize>,
+        allow_build: bool,
+        exclude: Option<u32>,
+    ) -> Option<u32> {
         let mut order: Vec<(usize, f64)> = RES_DISTRICTS
             .iter()
             .map(|d| {
@@ -262,23 +256,63 @@ impl Simulation {
             })
             .collect();
         order.sort_by(|a, b| a.1.total_cmp(&b.1));
+        if !allow_build || n > 1 || exclude.is_some() {
+            // erst überall nach freiem Platz sehen, bevor gebaut wird
+            for (d, _) in &order {
+                if let Some(bid) = self.free_home_in(*d, n, exclude) {
+                    return Some(bid);
+                }
+            }
+            if !allow_build {
+                return None;
+            }
+        }
         for (d, _) in order {
-            if let Some(bid) = self.housing_in_district(d) {
-                if let Some(b) = self.buildings.get_mut(&bid) {
-                    b.bewohner.push(rid);
-                }
-                if let Some(r) = self.residents.get_mut(&rid) {
-                    r.home = Some(bid);
-                }
+            if let Some(bid) = self.housing_in_district(d, n, exclude) {
                 return Some(bid);
             }
         }
         None
     }
 
+    /// Am wenigsten belegtes Wohnhaus im Viertel mit `n` freien Plätzen.
+    fn free_home_in(&self, d: usize, n: usize, exclude: Option<u32>) -> Option<u32> {
+        let mut list: Vec<(u32, f64, usize, u8)> = self
+            .buildings
+            .values()
+            .filter(|b| b.kind == BuildingKind::Wohnen && b.d == d && Some(b.id) != exclude)
+            .map(|b| {
+                (
+                    b.id,
+                    self.world.plots[b.plot].dist,
+                    b.bewohner.len(),
+                    b.level,
+                )
+            })
+            .collect();
+        list.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let mut best: Option<u32> = None;
+        let mut best_score = f64::INFINITY;
+        for (rank, (id, _, used, level)) in list.iter().enumerate() {
+            let cap = self.capacity(*level);
+            if used + n > cap {
+                continue;
+            }
+            let score = *used as f64 / cap as f64 + rank as f64 * 0.001;
+            if score < best_score {
+                best_score = score;
+                best = Some(*id);
+            }
+        }
+        best
+    }
+
     /// Gleichmäßige Verteilung: erst freie Plätze, dann neue Häuser am Rand,
     /// sonst Aufstockung in der Mitte (Einfamilienhaus → Mehrfamilienhaus → Hochhaus).
-    fn housing_in_district(&mut self, d: usize) -> Option<u32> {
+    fn housing_in_district(&mut self, d: usize, n: usize, exclude: Option<u32>) -> Option<u32> {
+        if let Some(bid) = self.free_home_in(d, n, exclude) {
+            return Some(bid);
+        }
         let mut list: Vec<(u32, f64, usize, u8)> = Vec::new(); // (id, Abstand, Bewohner, Stufe)
         let mut pop = 0;
         for b in self.buildings.values() {
@@ -294,22 +328,6 @@ impl Simulation {
             pop += b.bewohner.len();
         }
         list.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let mut best: Option<u32> = None;
-        let mut best_score = f64::INFINITY;
-        for (rank, (id, _, n, level)) in list.iter().enumerate() {
-            let cap = self.capacity(*level);
-            if *n >= cap {
-                continue;
-            }
-            let score = *n as f64 / cap as f64 + rank as f64 * 0.001;
-            if score < best_score {
-                best_score = score;
-                best = Some(*id);
-            }
-        }
-        if best.is_some() {
-            return best;
-        }
         let target = (2.0 + 2.0 * ((pop + 1) as f64).sqrt()).ceil() as usize;
         let free_plot = self.world.district_plots[d]
             .iter()
@@ -317,13 +335,14 @@ impl Simulation {
             .find(|p| self.world.plots[*p].is_free());
         if list.len() < target {
             if let Some(p) = free_plot {
-                return Some(self.build_house(p));
+                let id = self.build_house(p);
+                return self.grow_until(id, n);
             }
         }
         let mut up: Option<u32> = None;
         let mut up_score = f64::INFINITY;
-        for (rank, (id, _, _, level)) in list.iter().enumerate() {
-            if *level >= 3 {
+        for (rank, (id, _, used, level)) in list.iter().enumerate() {
+            if *level >= 3 || used + n > self.capacity(3) || Some(*id) == exclude {
                 continue;
             }
             let score = *level as f64 + (2.5 * rank as f64) / list.len() as f64;
@@ -334,9 +353,25 @@ impl Simulation {
         }
         if let Some(id) = up {
             self.upgrade(id);
-            return Some(id);
+            return self.grow_until(id, n);
         }
-        free_plot.map(|p| self.build_house(p))
+        let p = free_plot?;
+        let id = self.build_house(p);
+        self.grow_until(id, n)
+    }
+
+    /// Stockt auf, bis `n` Plätze frei sind (große Haushalte).
+    fn grow_until(&mut self, id: u32, n: usize) -> Option<u32> {
+        loop {
+            let b = self.buildings.get(&id)?;
+            if b.bewohner.len() + n <= self.capacity(b.level) {
+                return Some(id);
+            }
+            if b.level >= 3 {
+                return None;
+            }
+            self.upgrade(id);
+        }
     }
 
     pub(crate) fn build_house(&mut self, plot_id: usize) -> u32 {
@@ -526,6 +561,71 @@ mod tests {
             let mut s = sim(41);
             learn(&mut s, &["T1", "T2", "T3"]);
             assert_eq!((s.capacity(1), s.capacity(2)), (4, 10));
+        }
+    }
+
+    mod immigration_modes {
+        use crate::config::{ZuzugModus, DAY, HOUR};
+        use crate::sim::testutil::sim;
+
+        #[test]
+        fn off_means_births_only() {
+            let mut s = sim(61);
+            s.cfg.zuzug_modus = ZuzugModus::Aus;
+            let n = s.residents.len();
+            s.immigration(10.0 * HOUR);
+            assert_eq!(s.residents.len(), n);
+            assert_eq!(s.zuzug.grund, "nur Geburten");
+        }
+
+        #[test]
+        fn rare_needs_a_free_job_and_comes_once_a_day() {
+            let mut s = sim(61);
+            s.cfg.zuzug_modus = ZuzugModus::Selten;
+            let n = s.residents.len();
+            s.immigration(DAY);
+            assert_eq!(s.residents.len(), n + 1);
+            for b in s.buildings.values_mut() {
+                b.jobs = b.arbeiter.len() as u32;
+            }
+            s.immigration(3.0 * DAY);
+            assert_eq!(s.residents.len(), n + 1);
+            assert_eq!(s.zuzug.grund, "keine Stelle frei");
+        }
+    }
+
+    mod housing_for {
+        use crate::sim::testutil::sim;
+
+        #[test]
+        fn big_household_gets_a_home_with_enough_room() {
+            let mut s = sim(62);
+            let h = s.housing_for(6, None, true, None).unwrap();
+            let b = &s.buildings[&h];
+            assert!(s.capacity(b.level) >= b.bewohner.len() + 6);
+        }
+
+        #[test]
+        fn excluded_home_is_never_chosen_and_no_building_without_permission() {
+            let mut s = sim(62);
+            let rid = *s.residents.keys().next().unwrap();
+            let home = s.residents[&rid].home;
+            for _ in 0..5 {
+                assert_ne!(s.housing_for(1, None, true, home), home);
+            }
+            let houses = s.buildings.len();
+            let caps: Vec<(u32, usize)> = s
+                .buildings
+                .values()
+                .filter(|b| b.kind == crate::sim::model::BuildingKind::Wohnen)
+                .map(|b| (b.id, s.capacity(b.level)))
+                .collect();
+            for (id, cap) in caps {
+                let b = s.buildings.get_mut(&id).unwrap();
+                b.bewohner.resize(cap.max(b.bewohner.len()), 0);
+            }
+            assert_eq!(s.housing_for(1, None, false, None), None);
+            assert_eq!(s.buildings.len(), houses);
         }
     }
 }

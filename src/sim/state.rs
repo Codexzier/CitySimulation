@@ -2,18 +2,23 @@
 //!
 //! Spielstände der Node-Fassung laden unverändert. Neu sind die optionalen Felder
 //! `wetter` (Zustand des Zufallswetters), `versorgung` (Lager, Müll, Bilanzen) und
-//! `forschung` (erforschte Stufen, Punkte); ältere Stände starten mit frischem
-//! Wetter, gefülltem Lager und ohne Forschung. Gebäude speichern
+//! `forschung` (erforschte Stufen, Punkte), `leben` (Reisende, Rekorde) und
+//! `beziehungen` (Nähe je Paar); ältere Stände starten mit frischem Wetter,
+//! gefülltem Lager, ohne Forschung, und ihre Einwohner bekommen Eigenschaften,
+//! eine neue Lebensdauer (Restleben bleibt) und Bekannte im Viertel. Gebäude speichern
 //! Katalogschlüssel und Variante statt Modellpfad (siehe `catalog::migrate`).
 
+use super::life::Life;
 use super::model::*;
 use super::paths::PathFinder;
 use super::research::Research;
+use super::social::Social;
 use super::supply::Supply;
 use super::transit::{SavedTransit, Transit};
 use super::weather::WeatherModel;
 use super::world::World;
 use super::Simulation;
+use crate::config::DAY;
 use crate::util::r1;
 use crate::util::rng::Rng;
 use serde::{Deserialize, Serialize};
@@ -57,6 +62,12 @@ pub struct SavedState {
     /// Forschung (ab M3); ältere Stände starten ohne erforschte Stufen
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forschung: Option<Research>,
+    /// Einwohnerleben (ab M3)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leben: Option<Life>,
+    /// Beziehungen je Paar `[a, b, Nähe]` (ab M3)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beziehungen: Option<Vec<(u32, u32, f32)>>,
 }
 
 fn matrix_ok(m: &[Vec<f64>]) -> bool {
@@ -105,6 +116,8 @@ impl Simulation {
             wetter: Some(self.weather.clone()),
             versorgung: Some(self.supply.clone()),
             forschung: Some(self.research.clone()),
+            leben: Some(self.life.clone()),
+            beziehungen: Some(self.social.to_saved()),
         }
     }
 
@@ -214,6 +227,25 @@ impl Simulation {
             }
             self.residents.insert(r.id, r);
         }
+        let migrate = self.residents.values().any(|r| r.eig.is_none());
+        if migrate {
+            self.migrate_residents();
+        }
+        self.life = s.leben.unwrap_or_else(|| Life {
+            hoechstzahl: self.residents.len(),
+            hoechst_t: self.sim_ms,
+            generationen: 1,
+            ..Life::default()
+        });
+        match s.beziehungen {
+            Some(list) => {
+                self.social = Social::from_saved(&list);
+            }
+            None => {
+                self.social = Social::default();
+                self.seed_friendships();
+            }
+        }
         // Wer gerade Schicht hat, ist nach dem Laden direkt bei der Arbeit.
         let h = self.hod();
         let ids: Vec<u32> = self.residents.keys().copied().collect();
@@ -221,12 +253,10 @@ impl Simulation {
             let Some(r) = self.residents.get(&rid) else {
                 continue;
             };
-            let job = r.job.filter(|j| self.buildings.contains_key(j));
-            let into = (((h - r.start) % 24.0) + 24.0) % 24.0;
-            let working = job.is_some()
-                && self.phase(r) != Phase::Rente
-                && !self.homeoffice(r)
-                && into < self.shift_hours();
+            let job = self.workplace(r);
+            let (_, start, duty) = self.duty_hours(r);
+            let into = (((h - start) % 24.0) + 24.0) % 24.0;
+            let working = job.is_some() && into < duty;
             if let (true, Some(job)) = (working, job) {
                 if let Some(b) = self.buildings.get_mut(&job) {
                     b.anwesend += 1;
@@ -237,9 +267,7 @@ impl Simulation {
                     r.at_work = true;
                     r.place = place;
                 });
-                let at = self.sim_ms
-                    + self.cal.hod_ms(self.shift_hours() - into)
-                    + self.rng.range(0.0, 20_000.0);
+                let at = self.sim_ms + self.cal.hod_ms(duty - into) + self.rng.range(0.0, 20_000.0);
                 self.schedule(rid, at, Action::Home);
             } else {
                 let at = self.sim_ms + self.rng.range(0.0, 30_000.0);
@@ -248,6 +276,51 @@ impl Simulation {
         }
         self.world.update_roads();
         Ok(())
+    }
+
+    /// Ältere Spielstände: Eigenschaften würfeln, Lebensdauer 60–100 neu ziehen und
+    /// dabei das Restleben behalten (Erwachsene bleiben erwachsen), Paare in Beziehung.
+    fn migrate_residents(&mut self) {
+        let now = self.sim_ms;
+        let ids: Vec<u32> = self.residents.keys().copied().collect();
+        for rid in ids {
+            let Some(mut r) = self.residents.get(&rid).cloned() else {
+                continue;
+            };
+            if r.eig.is_some() {
+                continue;
+            }
+            let eig = self.random_traits();
+            r.eig = Some(eig);
+            r.gen = r.gen.max(1);
+            self.decide_education(&mut r, true);
+            let rest = (r.tod - now).max(0.0);
+            let ld = self.draw_lifespan_days(eig.fitness) * DAY;
+            r.geb = now - (ld - rest);
+            r.tod = now + rest;
+            let start = self.career_start_days(&r) + 0.5;
+            if self.age_days(&r) < start {
+                r.geb = now - start * DAY;
+            }
+            if r.partner.is_some() && r.stand == Familienstand::Ledig {
+                r.stand = Familienstand::Beziehung;
+                r.paar_seit = now - DAY;
+            }
+            self.residents.insert(rid, r);
+        }
+        // Partner nur gegenseitig
+        let pairs: Vec<(u32, Option<u32>)> =
+            self.residents.values().map(|r| (r.id, r.partner)).collect();
+        for (a, p) in pairs {
+            if let Some(b) = p {
+                if self.residents.get(&b).and_then(|x| x.partner) != Some(a) {
+                    self.set_resident(a, |r| {
+                        r.partner = None;
+                        r.stand = Familienstand::Ledig;
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -302,6 +375,52 @@ mod tests {
         }
 
         #[test]
+        fn life_and_relationships_survive_a_save() {
+            let mut c = cfg(23);
+            c.start_einwohner = 60;
+            let mut s = quiet_sim(c.clone());
+            s.init(None);
+            s.life.geburten_gesamt = 7;
+            let saved = s.serialize();
+            assert!(saved.beziehungen.as_ref().is_some_and(|b| !b.is_empty()));
+            let mut t = quiet_sim(c);
+            t.init(Some(saved));
+            assert_eq!(t.life.geburten_gesamt, 7);
+            let sorted = |sim: &crate::sim::Simulation| {
+                let mut v = sim.social.to_saved();
+                v.sort_by_key(|x| (x.0, x.1));
+                v
+            };
+            assert_eq!(sorted(&t), sorted(&s));
+            let r = t.residents.values().next().unwrap();
+            assert_eq!(r.eig, s.residents[&r.id].eig);
+        }
+
+        #[test]
+        fn old_residents_get_traits_and_keep_their_remaining_life() {
+            let s = sim(24);
+            let mut saved = s.serialize();
+            for r in saved.residents.iter_mut() {
+                r.eig = None;
+            }
+            saved.leben = None;
+            saved.beziehungen = None;
+            let rest: Vec<f64> = saved
+                .residents
+                .iter()
+                .map(|r| r.tod - saved.sim_ms)
+                .collect();
+            let mut t = quiet_sim(cfg(24));
+            t.init(Some(saved));
+            for (r, rest) in t.residents.values().zip(rest) {
+                assert!(r.eig.is_some());
+                assert!((r.tod - t.sim_ms - rest).abs() < 1.0);
+                assert!(t.phase(r) >= crate::sim::model::Phase::Ausbildung);
+            }
+            assert_eq!(t.life.hoechstzahl, 8);
+        }
+
+        #[test]
         fn broken_state_founds_new_city() {
             let s = sim(19);
             let mut saved = s.serialize();
@@ -309,6 +428,10 @@ mod tests {
             let mut t = quiet_sim(cfg(19));
             t.init(Some(saved));
             assert_eq!(t.residents.len(), 8);
+            assert!(t
+                .residents
+                .values()
+                .any(|r| !r.kinder.is_empty() || r.partner.is_some()));
             assert!(t.sim_ms < 1.0);
         }
     }

@@ -21,7 +21,7 @@ services:
       # --- Stadt
       STADT_NAME: "Neustadt"
       STADT_BLOECKE: "10"           # Kartengröße in Blöcken je Seite (6–16)
-      START_EINWOHNER: "8"
+      START_EINWOHNER: "500"        # Startbürger in Haushalten (0–2000)
 
       # --- Leistung (Anteil der gesamten CPU des Pi; bestimmt auch die maximale Stadtgröße)
       CPU_LIMIT_PROZENT: "30"
@@ -31,9 +31,10 @@ services:
 
       # --- Zeit (alles in echter Zeit; ZEITRAFFER beschleunigt die ganze Simulation)
       TAG_NACHT_WECHSEL_STUNDEN: "3"  # 3 h Tag, 3 h Nacht
-      EINWOHNER_PRO_STUNDE: "1"
-      LEBENSDAUER_MIN_TAGE: "30"
-      LEBENSDAUER_MAX_TAGE: "50"
+      ZUZUG_MODUS: "aus"            # aus = nur Geburten, selten = höchstens 1 je Tag, stuendlich
+      EINWOHNER_PRO_STUNDE: "1"     # nur bei ZUZUG_MODUS=stuendlich
+      LEBENSDAUER_MIN_TAGE: "60"
+      LEBENSDAUER_MAX_TAGE: "100"   # Forschung (Medizin) verlängert bis höchstens doppelt
       JAHR_TAGE: "80"               # 4 Jahreszeiten zu je 20 Tagen
       HISTORIE_TAGE: "300"
       ZEITRAFFER: "1"

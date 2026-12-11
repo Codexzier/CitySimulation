@@ -21,13 +21,18 @@ impl Simulation {
         for rid in &ids {
             self.update_happiness(*rid);
         }
+        self.meetings();
         // Ruhestand und Arbeitssuche
         for rid in &ids {
             let Some(r) = self.residents.get(rid) else {
                 continue;
             };
             let phase = self.phase(r);
-            if phase == Phase::Rente && r.job.is_some() {
+            if !phase.works() && r.job.is_some() {
+                if phase != Phase::Rente {
+                    self.quit_job(*rid);
+                    continue;
+                }
                 self.quit_job(*rid);
                 self.set_resident(*rid, |r| {
                     r.beruf = Some(if r.w { "Rentnerin" } else { "Rentner" }.into())
@@ -35,7 +40,7 @@ impl Simulation {
                 if self.visible.contains_key(rid) {
                     self.show_emote(*rid, "sorglos", 5000.0);
                 }
-            } else if phase != Phase::Rente && r.job.is_none() && r.home.is_some() {
+            } else if phase.works() && r.job.is_none() && r.home.is_some() {
                 self.find_job(*rid);
             }
         }
@@ -70,8 +75,15 @@ impl Simulation {
         let job = r.job.and_then(|j| self.buildings.get(&j));
         if phase == Phase::Rente {
             h += 8.0;
+        } else if !phase.works() {
+            // Kinder, Schüler und Studierende: kein Ärger über fehlende Arbeit
+            h += 8.0;
         } else if let Some(job) = job {
-            h += if phase == Phase::Azubi { 8.0 } else { 12.0 };
+            h += if phase == Phase::Ausbildung {
+                8.0
+            } else {
+                12.0
+            };
             h += fx(Ziel::GlueckArbeitnehmer);
             if job.kind == BuildingKind::Industrie {
                 h += fx(Ziel::GlueckFabrik);
@@ -131,6 +143,16 @@ impl Simulation {
         if r.partner.is_some() {
             h += 10.0;
         }
+        // Kinder machen glücklich (+5 je Kind, höchstens +10); Einsamkeit −10
+        let kids = r
+            .kinder
+            .iter()
+            .filter(|k| self.residents.contains_key(k))
+            .count();
+        h += (5.0 * kids as f64).min(10.0);
+        if self.lonely(r) {
+            h -= 10.0;
+        }
         if r.umzug != 0.0 {
             let umzug = (1.0 + fx(Ziel::UmzugAerger)).max(0.0);
             h -= 20.0 * umzug * (-(now - r.umzug) / (2.0 * DAY)).exp();
@@ -145,7 +167,7 @@ impl Simulation {
             + MANGEL_STROM * m.strom.min(1.0);
         // Wohlfahrtsstaat: Arbeitslose und Rentner fallen nicht unter 30
         let boden = fx(Ziel::GlueckBoden);
-        if boden > 0.0 && (phase == Phase::Rente || job.is_none()) {
+        if boden > 0.0 && (!phase.works() || job.is_none()) {
             h = h.max(boden);
         }
         let h = clamp(h, 0.0, 100.0);
@@ -159,6 +181,8 @@ impl Simulation {
         self.update_weather();
         self.supply_hour(t);
         self.plan_research();
+        self.life_hour();
+        self.plan_education();
         let st = self.compute_stats();
         let v = &st.versorgung;
         let sample = HourSample {
@@ -191,6 +215,7 @@ impl Simulation {
     }
 
     fn close_day(&mut self, t: f64, st: &Stats) {
+        self.life_day();
         let acc = std::mem::take(&mut self.day_acc);
         let n = f64::from(acc.samples.max(1));
         let trips = (acc.fuss + acc.auto + acc.bahn).max(1.0);
@@ -222,6 +247,12 @@ impl Simulation {
             nahrung_fehlend: r1(supply.nahrung.fehlend),
             strom: st.versorgung.strom.auslastung,
             bauern: st.versorgung.nahrung.bauern,
+            geburten: acc.geburten,
+            auswanderer: acc.auswanderer,
+            paare: st.leben.paare,
+            ehen: st.leben.ehen,
+            phasen: st.alter,
+            freunde: st.leben.freunde_avg,
         };
         self.history.tage.push(day.clone());
         while self.history.tage.len() > self.cfg.historie_tage {
@@ -229,7 +260,7 @@ impl Simulation {
         }
         self.emit(Event::Hist {
             stunde: None,
-            tag: Some(day),
+            tag: Some(Box::new(day)),
         });
     }
 }

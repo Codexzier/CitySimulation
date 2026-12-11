@@ -24,6 +24,7 @@ fn app(name: &str) -> TestApp {
     let cfg = Config {
         seed: Some(42),
         stadt_name: "Teststadt".into(),
+        start_einwohner: 8,
         ..Config::default()
     };
     let clock = FixedClock(chrono::DateTime::from_timestamp(1_765_368_000, 0).unwrap());
@@ -127,8 +128,9 @@ async fn export_writes_files_that_can_be_downloaded() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = json(res).await;
     assert_eq!(v["ok"], true);
-    assert_eq!(v["files"].as_array().unwrap().len(), 4);
+    assert_eq!(v["files"].as_array().unwrap().len(), 5);
     assert!(a.data_dir.join("export/stadt_karte.svg").exists());
+    assert!(a.data_dir.join("export/stadt_endauswertung.json").exists());
     let res = call(&a, "/export/stadt_aktuell.json", &[]).await;
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(
@@ -176,6 +178,18 @@ async fn post(app: &TestApp, path: &str, body: &str) -> axum::http::Response<Bod
         .body(Body::from(body.to_string()))
         .unwrap();
     app.router.clone().oneshot(req).await.unwrap()
+}
+
+#[tokio::test]
+async fn final_report_is_an_interim_result_while_the_city_lives() {
+    let app = app("ende");
+    let res = call(&app, "/api/endauswertung", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["ausgestorben"], false);
+    assert_eq!(v["eckdaten"]["einwohner"], 8);
+    assert_eq!(v["eckdaten"]["hoechsteEinwohnerzahl"], 8);
+    assert_eq!(v["technologie"]["gesamt"], 83);
 }
 
 #[tokio::test]

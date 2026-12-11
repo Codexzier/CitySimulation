@@ -150,7 +150,7 @@ impl Simulation {
         let Some(r) = self.residents.get(&rid) else {
             return false;
         };
-        if self.phase(r) == Phase::Rente {
+        if !self.phase(r).works() {
             return false;
         }
         let Some(home) = r.home.and_then(|h| self.buildings.get(&h)) else {

@@ -41,50 +41,6 @@ impl Simulation {
     }
 
     /// Zwei Alleinstehende treffen sich im Park und verlieben sich vielleicht.
-    pub(crate) fn park_encounter(&mut self, rid: u32) {
-        let Some(r) = self.residents.get(&rid) else {
-            return;
-        };
-        if r.partner.is_some() || self.phase(r) == Phase::Rente {
-            return;
-        }
-        let Some(to) = r.trip.as_ref().map(|t| (t.to.x, t.to.z)) else {
-            return;
-        };
-        let mut partner = None;
-        for id in self.visible.keys() {
-            if *id == rid {
-                continue;
-            }
-            let Some(o) = self.residents.get(id) else {
-                continue;
-            };
-            if o.partner.is_some() {
-                continue;
-            }
-            let Some(tr) = o.trip.as_ref() else { continue };
-            if tr.to.kind != PlaceKind::Park {
-                continue;
-            }
-            let Some(Leg::Idle { x, z, .. }) = tr.leg() else {
-                continue;
-            };
-            if (x - to.0).hypot(z - to.1) > 6.0 {
-                continue;
-            }
-            partner = Some(*id);
-            break;
-        }
-        if let Some(oid) = partner {
-            if self.rng.chance(0.15) {
-                self.set_resident(rid, |r| r.partner = Some(oid));
-                self.set_resident(oid, |o| o.partner = Some(rid));
-                self.show_emote(rid, "verliebt", 7000.0);
-                self.show_emote(oid, "verliebt", 7000.0);
-            }
-        }
-    }
-
     pub(crate) fn pick_emote(&mut self, rid: u32, ctx: Ctx) -> Option<&'static str> {
         let r = self.residents.get(&rid)?;
         let now = self.sim_ms;
@@ -98,7 +54,7 @@ impl Simulation {
         if r.trauer != 0.0 && now - r.trauer < 2.0 * DAY {
             items.push(("liebeskummer", 5.0));
         }
-        if r.job.is_none() && phase != Phase::Rente {
+        if r.job.is_none() && phase.works() {
             items.extend([("enttaeuscht", 3.0), ("fragend", 2.0)]);
         }
         if g < 45.0 {

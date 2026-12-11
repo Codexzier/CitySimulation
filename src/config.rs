@@ -5,6 +5,17 @@ use std::path::PathBuf;
 pub const HOUR: f64 = 3_600_000.0;
 pub const DAY: f64 = 24.0 * HOUR;
 
+/// Wie neue Einwohner von außen kommen (Spezifikation Einwohner, Frage 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZuzugModus {
+    /// nur Geburten
+    Aus,
+    /// höchstens eine Person am Tag, nur wenn Wohnung und Stelle frei sind
+    Selten,
+    /// wie früher: `EINWOHNER_PRO_STUNDE`
+    Stuendlich,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub port: u16,
@@ -30,6 +41,8 @@ pub struct Config {
     pub zeitraffer: f64,
     pub tag_nacht_wechsel_ms: f64,
     pub einwohner_pro_stunde: f64,
+    /// Zuzug: aus (Standard, nur Geburten), selten (höchstens 1 je Tag) oder stuendlich
+    pub zuzug_modus: ZuzugModus,
     pub lebensdauer_min_ms: f64,
     pub lebensdauer_max_ms: f64,
     pub jahr_ms: f64,
@@ -93,8 +106,9 @@ impl Config {
         let cpu_kerne = std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(1);
-        let min_ms = num("LEBENSDAUER_MIN_TAGE", 30.0, 0.1, 10_000.0) * DAY;
-        let max_ms = num("LEBENSDAUER_MAX_TAGE", 50.0, 0.1, 10_000.0) * DAY;
+        // Lebensdauer 60–100 Tage (Spezifikation Einwohner, R1); Forschung verlängert sie
+        let min_ms = num("LEBENSDAUER_MIN_TAGE", 60.0, 0.1, 10_000.0) * DAY;
+        let max_ms = num("LEBENSDAUER_MAX_TAGE", 100.0, 0.1, 10_000.0) * DAY;
         let benutzer = text("LAUFZEIT_BENUTZER", "");
         let schluessel = text("FORSCHUNG_SCHLUESSEL", "");
         Self {
@@ -115,7 +129,7 @@ impl Config {
             max_einwohner: num("MAX_EINWOHNER", 5000.0, 20.0, 100_000.0),
 
             stadt_bloecke: num("STADT_BLOECKE", 10.0, 6.0, 16.0).round() as usize,
-            start_einwohner: num("START_EINWOHNER", 8.0, 0.0, 200.0).round() as usize,
+            start_einwohner: num("START_EINWOHNER", 500.0, 0.0, 2000.0).round() as usize,
             seed: get("SEED")
                 .filter(|s| !s.trim().is_empty())
                 .map(|_| num("SEED", 1.0, 1.0, 2_147_483_648.0).round() as u32),
@@ -123,6 +137,15 @@ impl Config {
             zeitraffer: num("ZEITRAFFER", 1.0, 0.1, 100_000.0),
             tag_nacht_wechsel_ms: num("TAG_NACHT_WECHSEL_STUNDEN", 3.0, 0.05, 24.0) * HOUR,
             einwohner_pro_stunde: num("EINWOHNER_PRO_STUNDE", 1.0, 0.0, 1000.0),
+            zuzug_modus: match text("ZUZUG_MODUS", "aus").to_lowercase().as_str() {
+                "aus" => ZuzugModus::Aus,
+                "selten" => ZuzugModus::Selten,
+                "stuendlich" | "stündlich" => ZuzugModus::Stuendlich,
+                other => {
+                    eprintln!("[config] ZUZUG_MODUS=\"{other}\" unbekannt (aus|selten|stuendlich), verwende aus");
+                    ZuzugModus::Aus
+                }
+            },
             lebensdauer_min_ms: min_ms,
             lebensdauer_max_ms: max_ms.max(min_ms),
             // Ein Jahr hat 80 Tage, jede Jahreszeit 20 Tage (Spezifikation Versorgung, Rückfrage Jahreslänge).
@@ -182,15 +205,17 @@ mod tests {
         use super::*;
 
         #[test]
-        fn defaults_match_previous_server_except_year() {
+        fn defaults_follow_the_specifications() {
             let c = cfg(&[]);
             assert_eq!(c.port, 8080);
             assert_eq!(c.stadt_name, "Neustadt");
-            assert_eq!(c.start_einwohner, 8);
+            assert_eq!(c.start_einwohner, 500);
+            assert_eq!(c.zuzug_modus, ZuzugModus::Aus);
             assert_eq!(c.stadt_bloecke, 10);
             assert_eq!(c.max_einwohner, 5000.0);
             assert_eq!(c.jahr_ms, 80.0 * DAY);
-            assert_eq!(c.lebensdauer_min_ms, 30.0 * DAY);
+            assert_eq!(c.lebensdauer_min_ms, 60.0 * DAY);
+            assert_eq!(c.lebensdauer_max_ms, 100.0 * DAY);
             assert_eq!(c.seed, None);
         }
 
@@ -211,6 +236,20 @@ mod tests {
             let c = cfg(&[("PORT", "abc"), ("SEED", "42")]);
             assert_eq!(c.port, 8080);
             assert_eq!(c.seed, Some(42));
+        }
+
+        #[test]
+        fn immigration_mode_is_off_unless_chosen() {
+            assert_eq!(
+                cfg(&[("ZUZUG_MODUS", "Selten")]).zuzug_modus,
+                ZuzugModus::Selten
+            );
+            assert_eq!(
+                cfg(&[("ZUZUG_MODUS", "stündlich")]).zuzug_modus,
+                ZuzugModus::Stuendlich
+            );
+            assert_eq!(cfg(&[("ZUZUG_MODUS", "viel")]).zuzug_modus, ZuzugModus::Aus);
+            assert_eq!(cfg(&[("START_EINWOHNER", "5000")]).start_einwohner, 2000);
         }
 
         #[test]

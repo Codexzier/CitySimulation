@@ -121,25 +121,63 @@ kann beides dorthin legen:
 - Klick auf ein **Wohnhaus**: Einwohner, Berufstätige, Glück, Bewohnerliste.
   Klick auf eine **Fabrik** oder ein **Versorgungsgebäude**: Aufgabe, Arbeiter, Anwesende,
   Emission, Belegschaft.
-  Klick auf eine **Person** oder ein **Auto**: Name, Alter, Beruf, Arbeitgeber, Wohnort,
-  Glückszustand, aktueller Gedanke, Arbeitsweg – mit „Folgen“-Knopf.
+  Klick auf eine **Person** oder ein **Auto**: Name, Alter, Lebensphase, Beruf oder Schule,
+  Arbeitgeber, Wohnort, Familienstand, Partner, Kinder, Freunde, Interessen,
+  Eigenschaften, Glückszustand, aktueller Gedanke, Arbeitsweg – mit „Folgen“-Knopf.
   Klick auf eine **Bahn**: Linie, Fahrgäste. Klick auf einen **Bahnsteig**: Linien, Wartende.
   Klick auf das **Forschungszentrum** oder die Kachel „Forschung“: Fenster
   „Forschungsweg wählen“.
 
 **Infoleiste oben**
-- Anzahl Einwohner, bei der Arbeit, zuhause, unterwegs
+- Anzahl Einwohner mit Geburten und Toden des Tages (Tooltip: Paare, Ehen, Singles,
+  Freunde, Generationen; Warnung, wenn seit 3 Tagen mehr sterben als geboren werden),
+  bei der Arbeit, zuhause, unterwegs
 - Luftqualität (Index 0–100 mit Ampel-Symbol) und Emission (kg CO₂/h, Tagessumme)
 - Versorgung: Nahrungsvorrat in Tagen, Auslastung von Strom und Wasser, Mangel und
   liegen gebliebener Müll (Tooltip: Tagesbilanzen von gestern)
 - Forschung: Fortschritt der laufenden Forschung (Klick öffnet den Technologiebaum)
-- Gesellschaft: Altersstruktur, Zufriedenheit, Bebauungsdichte
+- Gesellschaft: Lebensphasen (Kinder, Schüler, Ausbildung/Studium, Beruf, Rente),
+  Zufriedenheit, Bebauungsdichte
 - Verlauf: Klick öffnet die Entwicklung der letzten 300 Tage (Einwohner, Zufriedenheit,
   Luftqualität, Emission, Strombedarf, Nahrungsvorrat, Verkehrsmittel; auch als Tabelle)
 
+**Einwohnerleben**
+- Start mit 500 Bürgern in Haushalten: Familien mit Kindern, Paare, Singles, Rentner.
+  Danach wächst die Stadt nur durch Geburten (`ZUZUG_MODUS=aus`); `selten` lässt
+  höchstens einen Zuzug am Tag zu (nur bei freier Wohnung und Stelle), `stuendlich`
+  das frühere Verhalten.
+- Jeder Einwohner hat feste Eigenschaften 0–100 (Geselligkeit, Beschäftigung, Begabung,
+  Fitness, Ehrgeiz, Familienwunsch) und 1–2 Interessen (Technik, Handwerk, Musik,
+  Bildung, Sport). Kinder erben das Mittel der Eltern ± 10; jede Eigenschaft ist zu
+  25 % eine eigene Prägung.
+- Lebensdauer 60–100 Tage, mit hoher Fitness länger; Forschung (Medizin) verlängert sie.
+- Lebensphasen: Kind (6 Tage, bleibt zu Hause), Schule (10 Tage, 5 Stunden am Tag),
+  Ausbildung im Betrieb (4–5 Tage) oder Studium an der Universität (6–8 Tage, mit
+  Begabung ab 65 und Ehrgeiz ab 50), Beruf bis 85 % der eigenen Lebensdauer, dann Rente.
+  Bei sehr kurzer Lebensdauer schrumpft die Jugend anteilig.
+- Rathaus, Schulen (je 250 Schüler eine) und Universität (ab 30 geeigneten Schülern)
+  baut die Stadt selbst; Lehrkräfte und Verwaltung sind normale Stellen.
+- Beziehungen: Nähe 0–100 zu Kollegen, Mitschülern, Nachbarn und Leuten im Park.
+  Passende Menschen (gleiche Interessen, ähnliches Alter, ähnliche Geselligkeit) kommen
+  sich näher, unpassende streiten sich; ohne Treffen kühlen Beziehungen ab. Höchstens
+  12 Bekannte und 8 Freunde. Weniger als 2 Freunde ohne Partner macht einsam (−10 Glück).
+- Partner finden sich ab Nähe 55 und Passung 45 (Altersabstand höchstens 15 Tage),
+  ziehen nach einem Tag zusammen und heiraten nach 3 Tagen bei Nähe ab 75. Unter Nähe 30
+  trennen sie sich.
+- Kinder: Paare im fruchtbaren Alter (Berufsstart bis 65 % der Lebensdauer) bekommen
+  bis zu ihrem Kinderwunsch Kinder (25 % je Tag, mindestens 2 Tage Abstand). Glückliche
+  Paare wünschen sich ein Kind mehr, unglückliche eins weniger. Gleichgeschlechtliche
+  Paare stellen im Rathaus einen Adoptionsantrag (Waisen), mit künstlicher Befruchtung
+  (Medizin) auch ohne Waise. Kinder machen Eltern glücklicher (+5 je Kind, höchstens +10).
+- Erwachsene Kinder suchen sich eine eigene Wohnung. Ist die Stadt an ihrer Höchstzahl
+  (`MAX_EINWOHNER` bzw. Leistungsgrenze), wandern sie aus und warten auf eine
+  Folgestadt.
+- Stirbt der letzte Einwohner, zeigt der Browser die **Endauswertung** (Eckdaten,
+  Rekorde, Wendepunkt, Technologie; auch `GET /api/endauswertung` und
+  `stadt_endauswertung.json`).
+
 **Wachstum**
-- Start als Dorf mit einfachen Häusern (City Kit Suburban), pro Stunde kommt ein Einwohner dazu.
-- Einwohner leben 30 bis 50 Tage.
+- Start als Dorf mit einfachen Häusern (City Kit Suburban).
 - Ein Haus hat Platz für bis zu 4 Personen. Ab 5 Einwohnern wird es zum größeren Haus
   (City Kit Commercial), ab 11 Einwohnern zum Hochhaus (maximal 20 Einwohner).
 - Die Einwohner werden möglichst gleichmäßig verteilt: zuerst freie Plätze, dann neue
@@ -223,9 +261,10 @@ Luftqualität, Stau und Umzügen ab.
 
 Alle Angaben laufen in echter Zeit: „pro Stunde“, „Tage“ und „Jahr“ sind echte Stunden
 und Tage. Nur der Tag-Nacht-Wechsel ist schneller (alle 3 Stunden), damit man ihn erlebt;
-die Einwohner richten ihren Tagesablauf (Arbeit, Feierabend, Park, Schlafen) danach.
-Bei 1 neuen Einwohner pro Stunde und 30–50 Tagen Lebensdauer pendelt sich die Stadt nach
-etwa 6–7 Wochen bei rund 950 Einwohnern ein. Mit `ZEITRAFFER` läuft alles gleichmäßig schneller.
+die Einwohner richten ihren Tagesablauf (Arbeit, Schule, Feierabend, Park, Schlafen) danach.
+Mit den Standardwerten wächst eine Stadt mit 500 Startbürgern in drei Jahren (240 Tagen)
+auf etwa 1.500 Einwohner; Mangel und Unzufriedenheit senken den Kinderwunsch, die Stadt
+kann auch schrumpfen und aussterben. Mit `ZEITRAFFER` läuft alles gleichmäßig schneller.
 
 ## Leistung (30 % des Raspberry Pi)
 
@@ -247,14 +286,15 @@ etwa 6–7 Wochen bei rund 950 Einwohnern ein. Mit `ZEITRAFFER` läuft alles gle
 | `TZ` | `Europe/Berlin` | Zeitzone (für die Exportzeit) |
 | `STADT_NAME` | `Neustadt` | Name der Stadt |
 | `STADT_BLOECKE` | `10` | Kartengröße in Blöcken je Seite (6–16, nur bei neuer Stadt) |
-| `START_EINWOHNER` | `8` | Einwohner bei der Gründung |
+| `START_EINWOHNER` | `500` | Startbürger in Haushalten (0–2000) |
 | `CPU_LIMIT_PROZENT` | `30` | Leistungsbudget der Simulation (Anteil des ganzen Rechners) |
 | `CLIENT_LIMIT_PROZENT` | `30` | Leistungsbudget der Darstellung im Browser |
 | `CLIENT_MAX_FPS` | `30` | höchste Bildrate im Browser |
 | `MAX_EINWOHNER` | `5000` | feste Obergrenze |
 | `TAG_NACHT_WECHSEL_STUNDEN` | `3` | Dauer von Tag bzw. Nacht |
-| `EINWOHNER_PRO_STUNDE` | `1` | Zuzug |
-| `LEBENSDAUER_MIN_TAGE` / `_MAX_TAGE` | `30` / `50` | Lebensdauer der Einwohner |
+| `ZUZUG_MODUS` | `aus` | `aus` (nur Geburten), `selten` (höchstens 1 je Tag), `stuendlich` |
+| `EINWOHNER_PRO_STUNDE` | `1` | Zuzug bei `ZUZUG_MODUS=stuendlich` |
+| `LEBENSDAUER_MIN_TAGE` / `_MAX_TAGE` | `60` / `100` | Lebensdauer der Einwohner (Forschung verlängert) |
 | `JAHR_TAGE` | `80` | Länge eines Jahres (4 Jahreszeiten zu je 20 Tagen) |
 | `HISTORIE_TAGE` | `300` | Länge des gespeicherten Verlaufs |
 | `ZEITRAFFER` | `1` | beschleunigt die gesamte Simulation (z. B. `60` zum Ausprobieren) |
@@ -301,10 +341,11 @@ ab und pusht sie in ein Ergebnis-Repository – die Webseite dafür entsteht sep
 
 | Datei | Inhalt |
 |---|---|
-| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Altersstruktur, Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung |
-| `stadt_historie.json` | ein Eintrag je Tag (bis zu 300): `tag`, `datum`, `jahr`, `einwohner`, `zufriedenheit`, `luft`, `emission_t`, `arbeitslose`, `zuzuege`, `tode`, `haeuser`, `mehrfamilienhaeuser`, `hochhaeuser`, `fabriken`, `bebauung`, `tramlinien`, `fuss`, `auto`, `bahn` |
+| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Lebensphasen, Einwohnerleben (Geburten, Paare, Freunde), Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung |
+| `stadt_historie.json` | ein Eintrag je Tag (bis zu 300): `tag`, `datum`, `jahr`, `einwohner`, `zufriedenheit`, `luft`, `emission_t`, `arbeitslose`, `zuzuege`, `tode`, `geburten`, `auswanderer`, `paare`, `ehen`, `phasen`, `freunde`, `haeuser`, `mehrfamilienhaeuser`, `hochhaeuser`, `fabriken`, `bebauung`, `tramlinien`, `fuss`, `auto`, `bahn` |
 | `stadt_ereignisse.json` | die letzten Ereignisse (Umbauten, neue Straßenbahnen mit Abrissen/Umzügen) |
 | `stadt_karte.svg` | Grundriss der Stadt von oben (Straßen, Gebäude nach Art, Gleise, Haltestellen) |
+| `stadt_endauswertung.json` | Endauswertung (vor dem Aussterben Zwischenstand): Eckdaten, Rekorde, Wendepunkt, Technologie, Verlauf |
 
 ## Entwicklung ohne Docker
 
@@ -349,7 +390,7 @@ src/server/storage.rs        Spielstand (gzip-JSON, Format v3)
 src/server/export.rs         täglicher JSON-/SVG-Export
 src/server/web.rs            Ausliefern von client/ und build/
 src/sim/world.rs             Karte: Blöcke, Grundstücke, Viertel, Straßenbau
-src/sim/population.rs        Zuzug, Häuser, Umzüge, Tod
+src/sim/population.rs        Zuzug, Wohnungssuche für Haushalte, Häuser, Umzüge, Tod
 src/sim/routine.rs           Tagesablauf und Wege
 src/sim/transit.rs, tram.rs  Ringbahn, Straßenbahnplanung (A* mit Abrisskosten), Fahrpläne
 src/sim/paths.rs             Wegsuche für Fußgänger und Autos
@@ -358,6 +399,8 @@ src/sim/catalog.rs           Gebäudekatalog: Schlüssel, Quader, Baukosten, Fun
 src/sim/supply.rs            Versorgung: Nahrung, Lager, Wasser, Abwasser, Strom, Müll
 src/sim/tech.rs              Technologiebaum: 83 Stufen, Querverknüpfungen, Kosten, Wirkungen
 src/sim/research.rs          Forschungszentrum, Forschungspunkte, Auswahl, freigeschaltete Gebäude
+src/sim/life.rs              Einwohnerleben: Eigenschaften, Lebensphasen, Haushalte, Schule, Ehe, Geburt, Adoption, Auswanderung, Endauswertung
+src/sim/social.rs            Beziehungen: Nähe, Treffen, Freundschaften, Partnerwahl
 src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
 src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser
 client/                      Browser-Ansicht (three.js): Stadt, Figuren, Bahnen, Licht, Wetter, Oberfläche

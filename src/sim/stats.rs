@@ -62,6 +62,27 @@ pub struct Leistung {
     pub gedrosselt: bool,
 }
 
+/// Einwohnerleben für Infoleiste und Verlauf.
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LifeStats {
+    pub geburten_heute: u32,
+    pub tode_heute: u32,
+    pub auswanderer_heute: u32,
+    pub paare: usize,
+    pub ehen: usize,
+    pub singles: usize,
+    pub einsam: usize,
+    #[serde(serialize_with = "ser_num")]
+    pub freunde_avg: f64,
+    pub reisende: usize,
+    pub generationen: u16,
+    pub hoechstzahl: usize,
+    /// seit 3 Tagen mehr Tode als Geburten
+    pub warnung: bool,
+    pub ausgestorben: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Stats {
     pub einwohner: usize,
@@ -73,7 +94,9 @@ pub struct Stats {
     pub azubis: usize,
     #[serde(serialize_with = "ser_num")]
     pub zufriedenheit: f64,
+    /// Lebensphasen: Kinder, Schüler, Azubis und Studierende, Berufstätige, Rentner
     pub alter: [usize; 5],
+    pub leben: LifeStats,
     pub luft: AirQuality,
     pub emission: Emission,
     pub bebauung: Bebauung,
@@ -93,21 +116,59 @@ impl Simulation {
             (0, 0, 0, 0, 0, 0);
         let mut glueck = 0.0;
         let mut alter = [0usize; 5];
+        let mut leben = LifeStats {
+            geburten_heute: self.day_acc.geburten,
+            tode_heute: self.day_acc.tode,
+            auswanderer_heute: self.day_acc.auswanderer,
+            reisende: self.life.reisende.len(),
+            generationen: self.life.generationen,
+            hoechstzahl: self.life.hoechstzahl.max(self.residents.len()),
+            warnung: self.life.minus_tage >= super::life::WARNUNG_TAGE,
+            ausgestorben: self.life.ausgestorben.is_some(),
+            ..LifeStats::default()
+        };
+        let mut freunde = 0usize;
         for r in self.residents.values() {
             match r.ort {
                 Ort::Work => arbeit += 1,
                 Ort::Home => zuhause += 1,
                 _ => unterwegs += 1,
             }
-            match self.phase(r) {
+            let phase = self.phase(r);
+            match phase {
                 Phase::Rente => rentner += 1,
+                p if !p.works() => {}
                 _ if r.job.is_none() => arbeitslose += 1,
-                Phase::Azubi => azubis += 1,
+                Phase::Ausbildung => azubis += 1,
                 _ => {}
             }
+            alter[match phase {
+                Phase::Kind => 0,
+                Phase::Schule => 1,
+                Phase::Ausbildung | Phase::Studium => 2,
+                Phase::Beruf => 3,
+                Phase::Rente => 4,
+            }] += 1;
             glueck += r.glueck;
-            let a = (self.age_days(r) / 10.0).floor().max(0.0) as usize;
-            alter[a.min(4)] += 1;
+            match r.partner {
+                Some(p) if p > r.id || !self.residents.contains_key(&p) => {
+                    leben.paare += 1;
+                    if r.stand == Familienstand::Verheiratet {
+                        leben.ehen += 1;
+                    }
+                }
+                Some(_) => {}
+                None if phase >= Phase::Ausbildung => leben.singles += 1,
+                None => {}
+            }
+            let f = self.social.friends(r.id);
+            freunde += f;
+            if self.lonely(r) {
+                leben.einsam += 1;
+            }
+        }
+        if !self.residents.is_empty() {
+            leben.freunde_avg = r1(freunde as f64 / self.residents.len() as f64);
         }
         let mut lv = [0usize; 3];
         let (mut industrie, mut versorgung, mut oeffentlich, mut kapazitaet, mut jobs) =
@@ -158,6 +219,7 @@ impl Simulation {
                 0.0
             },
             alter,
+            leben,
             luft: self.air_quality(),
             emission: Emission {
                 kg_h: round(self.emission_rate),

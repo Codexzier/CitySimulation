@@ -103,8 +103,22 @@ export class UI {
     if (!s) return;
     this.stats = s;
     $('einwohner').textContent = fmt(s.einwohner);
-    $('zuzug').textContent = s.zuzug.aktiv ? `+1 je Stunde · max. ${fmt(s.leistung.maxEinwohner)}` : `Zuzug pausiert: ${s.zuzug.grund}`;
-    $('zuzug').classList.toggle('warn', !s.zuzug.aktiv);
+    const l = s.leben;
+    if (l) {
+      // Geburten und Tode des Tages; Warnung, wenn seit 3 Tagen mehr sterben als geboren werden
+      $('zuzug').textContent = l.ausgestorben ? 'ausgestorben'
+        : `heute +${fmt(l.geburtenHeute)} / −${fmt(l.todeHeute)}${l.warnung ? ' ⚠' : ''}`;
+      $('zuzug').classList.toggle('warn', l.warnung || l.ausgestorben);
+      $('zuzug').title = `heute ${fmt(l.geburtenHeute)} geboren, ${fmt(l.todeHeute)} gestorben\n${fmt(l.paare)} Paare (${fmt(l.ehen)} verheiratet) · ${fmt(l.singles)} Singles · ${fmt(l.einsam)} einsam\n`
+        + `Ø ${fmt1(l.freundeAvg)} Freunde · ${fmt(l.generationen)} Generationen · Höchststand ${fmt(l.hoechstzahl)}`
+        + (l.auswandererHeute ? `\nheute ausgewandert: ${fmt(l.auswandererHeute)}` : '')
+        + (l.reisende ? ` · ${fmt(l.reisende)} warten auf eine Folgestadt` : '')
+        + (l.warnung ? '\nSeit 3 Tagen sterben mehr Einwohner, als geboren werden.' : '')
+        + (s.zuzug.aktiv ? '' : `\nZuzug: ${s.zuzug.grund}`);
+    } else {
+      $('zuzug').textContent = s.zuzug.aktiv ? `+1 je Stunde · max. ${fmt(s.leistung.maxEinwohner)}` : `Zuzug pausiert: ${s.zuzug.grund}`;
+      $('zuzug').classList.toggle('warn', !s.zuzug.aktiv);
+    }
     $('arbeit').textContent = fmt(s.arbeit);
     $('zuhause').textContent = fmt(s.zuhause);
     $('unterwegs').textContent = fmt(s.unterwegs);
@@ -115,11 +129,11 @@ export class UI {
     $('emission').textContent = `${fmt(s.emission.kgH)} kg/h`;
     $('emissionHeute').textContent = `heute ${fmt1(s.emission.heuteT)} t CO₂`;
     columns($('alter'), [
-      { label: '0–9 Tage', short: '0', value: s.alter[0] },
-      { label: '10–19 Tage', short: '10', value: s.alter[1] },
-      { label: '20–29 Tage', short: '20', value: s.alter[2] },
-      { label: '30–39 Tage', short: '30', value: s.alter[3] },
-      { label: '40+ Tage', short: '40+', value: s.alter[4] },
+      { label: 'Kinder', short: 'K', value: s.alter[0] },
+      { label: 'Schüler', short: 'S', value: s.alter[1] },
+      { label: 'Ausbildung und Studium', short: 'A', value: s.alter[2] },
+      { label: 'Berufstätige', short: 'B', value: s.alter[3] },
+      { label: 'Rentner', short: 'R', value: s.alter[4] },
     ], { unit: 'Einwohner' });
     $('zufriedenheit').textContent = `${fmt(s.zufriedenheit)} %`;
     $('zufriedenheitMeter').style.width = `${s.zufriedenheit}%`;
@@ -286,7 +300,17 @@ export class UI {
       html += row('Schicht', info.arbeitgeber ? info.schicht : null);
       html += row('Wohnort', info.wohnort ? escapeHtml(info.wohnort) : 'ohne Wohnung');
       html += row('Arbeitsweg', info.verkehrsmittel !== '–' ? `${info.verkehrsmittel}${info.pendelzeit ? `, ${fmt(info.pendelzeit)} s` : ''}` : null);
+      html += row('Schule', info.schule ? escapeHtml(info.schule) : null);
       html += row('Partner/in', info.partner ? `${escapeHtml(info.partner)} ${this.emoteIcon('verliebt')}` : null);
+      html += row('Familienstand', info.familienstand ?? null);
+      html += row('Kinder', info.kinder?.length ? info.kinder.map(escapeHtml).join(', ') : null);
+      html += row('Freunde', info.freunde !== undefined ? `${fmt(info.freunde)} Freunde · ${fmt(info.bekannte)} Bekannte` : null);
+      html += row('Lebenserwartung', info.lebensdauer ? `${fmt(info.lebensdauer)} Tage` : null);
+      const e = info.eigenschaften;
+      if (e) {
+        html += row('Interessen', e.interessen.map(escapeHtml).join(', '));
+        html += row('Eigenschaften', `Geselligkeit ${fmt(e.geselligkeit)} · Begabung ${fmt(e.begabung)} · Fitness ${fmt(e.fitness)} · Ehrgeiz ${fmt(e.ehrgeiz)} · Familienwunsch ${fmt(e.familienwunsch)}`);
+      }
       html += '</dl>';
       html += '<button id="followBtn" class="knopf">Folgen</button>';
     } else if (info.typ === 'gebaeude') {

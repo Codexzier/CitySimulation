@@ -175,13 +175,16 @@ impl Simulation {
     pub fn beruf_text(&self, r: &Resident) -> String {
         match self.phase(r) {
             Phase::Rente => if r.w { "Rentnerin" } else { "Rentner" }.into(),
+            Phase::Kind => "Kind".into(),
+            Phase::Schule => if r.w { "Schülerin" } else { "Schüler" }.into(),
+            Phase::Studium => if r.w { "Studentin" } else { "Student" }.into(),
             _ if r.job.is_none() => if r.w {
                 "Arbeitssuchende"
             } else {
                 "Arbeitssuchender"
             }
             .into(),
-            Phase::Azubi => format!(
+            Phase::Ausbildung => format!(
                 "{} ({})",
                 if r.w {
                     "Auszubildende"
@@ -190,7 +193,7 @@ impl Simulation {
                 },
                 r.beruf.clone().unwrap_or_default()
             ),
-            Phase::Arbeit => r.beruf.clone().unwrap_or_default(),
+            Phase::Beruf => r.beruf.clone().unwrap_or_default(),
         }
     }
 
@@ -219,7 +222,7 @@ impl Simulation {
                 .collect();
             let working = res
                 .iter()
-                .filter(|r| r.job.is_some() && self.phase(r) != Phase::Rente)
+                .filter(|r| r.job.is_some() && self.phase(r).works())
                 .count();
             json!({
                 "titel": LEVEL_NAME[b.level as usize],
@@ -319,7 +322,7 @@ impl Simulation {
                 .trim()
                 .to_string();
         }
-        let verkehrsmittel = match (job.is_some() && phase != Phase::Rente, r.modus) {
+        let verkehrsmittel = match (job.is_some() && phase.works(), r.modus) {
             (true, Some(TravelMode::Fuss)) => "zu Fuß",
             (true, Some(TravelMode::Auto)) => "Auto",
             (true, Some(TravelMode::Bahn)) => "Bahn",
@@ -331,7 +334,18 @@ impl Simulation {
             "titel": format!("{} {}", r.vn, r.nn),
             "weiblich": r.w,
             "alter": (self.age_days(r) * 10.0).floor() / 10.0,
-            "lebensphase": match phase { Phase::Azubi => "Ausbildung", Phase::Arbeit => "Berufsleben", Phase::Rente => "Ruhestand" },
+            "lebensphase": phase.name(),
+            "lebensdauer": (self.lifespan_days(r)).round() as i64,
+            "familienstand": r.stand.name(),
+            "kinder": r.kinder.iter().filter_map(|k| self.residents.get(k)).map(|k| format!("{} ({} Tage)", k.vn, self.age_days(k).floor() as i64)).collect::<Vec<_>>(),
+            "freunde": self.social.friends(r.id),
+            "bekannte": self.social.acquaintances(r.id),
+            "schule": r.schule.and_then(|s| self.buildings.get(&s)).filter(|_| matches!(phase, Phase::Schule | Phase::Studium)).map(|s| format!("{} ({})", s.name.clone().unwrap_or_else(|| super::catalog::get(&s.key).map(|t| t.name.to_string()).unwrap_or_default()), DISTRICTS[s.d].name)),
+            "eigenschaften": r.eig.map(|t| json!({
+                "geselligkeit": t.sozial, "begabung": t.begabung, "fitness": t.fitness,
+                "ehrgeiz": t.ehrgeiz, "familienwunsch": t.familie,
+                "interessen": t.interessen.iter().filter(|i| **i != KEIN_INTERESSE).map(|i| INTERESSEN[*i as usize % INTERESSEN.len()]).collect::<Vec<_>>(),
+            })),
             "beruf": self.beruf_text(r),
             "arbeitgeber": job.map(|j| format!("{} ({})", j.name.clone().unwrap_or_default(), DISTRICTS[j.d].name)),
             "wohnort": home.map(|h| format!("{}, {} ({})", LEVEL_NAME[h.level as usize], h.adresse, DISTRICTS[h.d].name)),

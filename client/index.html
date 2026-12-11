@@ -76,7 +76,7 @@
 
     <div class="gruppe gesellschaft" aria-label="Gesellschaft">
       <div class="kachel">
-        <span class="label">Altersstruktur (Tage)</span>
+        <span class="label">Lebensphasen</span>
         <div id="alter" class="mini"></div>
       </div>
       <div class="kachel">
@@ -131,6 +131,14 @@
     <p id="forschungStand" class="stand"></p>
     <div id="forschungBaum" class="baum"></div>
     <div id="forschungDetail" class="detail" aria-live="polite"></div>
+  </section>
+
+  <section id="endePanel" class="panel" hidden aria-labelledby="endeTitel">
+    <div class="panelkopf">
+      <h2 id="endeTitel">Endauswertung</h2>
+      <button id="endeClose" class="knopf" aria-label="Endauswertung schließen und Karte zeigen">Karte zeigen</button>
+    </div>
+    <div id="endeInhalt"></div>
   </section>
 
   <aside id="info" class="panel" hidden aria-live="polite">

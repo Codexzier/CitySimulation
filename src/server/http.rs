@@ -58,6 +58,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/statistik", any(statistik))
         .route("/api/export", any(export))
         .route("/api/forschung", get(forschung))
+        .route("/api/endauswertung", get(endauswertung))
         .route("/api/forschung/wahl", post(forschung_wahl))
         .route("/export/{name}", get(export_file))
         .fallback(fallback)
@@ -220,6 +221,14 @@ async fn statistik(State(st): State<AppState>, headers: HeaderMap) -> Response<B
 /// Technologiebaum mit Stand je Stufe.
 async fn forschung(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
     match with_sim(&st, |sim| to_json(&sim.research_view())).await {
+        Some(b) => send_json(&headers, StatusCode::OK, b),
+        None => internal_error(),
+    }
+}
+
+/// Endauswertung der Stadt (nach dem Aussterben endgültig, vorher Zwischenstand).
+async fn endauswertung(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    match with_sim(&st, |sim| to_json(&sim.final_report())).await {
         Some(b) => send_json(&headers, StatusCode::OK, b),
         None => internal_error(),
     }

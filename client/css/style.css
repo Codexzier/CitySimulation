@@ -274,6 +274,16 @@ ul.personen { list-style: none; padding: 0; margin: 0; }
   padding: 14px 18px 16px;
 }
 #forschungPanel .stand { color: var(--text-2); margin: 6px 0 10px; }
+#endePanel {
+  top: calc(var(--hud-h, 96px) + 8px); left: 50%; transform: translateX(-50%);
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - var(--hud-h, 96px) - 24px); overflow: auto;
+  padding: 14px 18px 16px; z-index: 14;
+}
+#endePanel .stand { color: var(--text-2); margin: 6px 0 8px; }
+#endePanel dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+#endePanel dt { color: var(--text-2); }
+#endePanel dd { margin: 0; }
+#endePanel p { font-size: 13px; margin: 6px 0; }
 .baum { display: flex; flex-direction: column; gap: 6px; }
 .zweig { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 8px; }
 .zweigname { color: var(--farbe); font-weight: 600; font-size: 12px; }

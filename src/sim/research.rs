@@ -111,6 +111,8 @@ fn branche_of(key: &str) -> &'static str {
         "stadion" => "Sport",
         "reservekraftwerk" => "Energie",
         "klaerwerk" => "Wasser",
+        "schule" | "universitaet" => "Bildung",
+        "rathaus" => "Verwaltung",
         _ => "Umwelt",
     }
 }

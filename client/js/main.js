@@ -9,6 +9,7 @@ import { CameraRig } from './camera.js';
 import { PerfGovernor } from './perf.js';
 import { UI } from './ui.js';
 import { ResearchPanel } from './research.js';
+import { EndPanel } from './ending.js';
 
 const canvas = document.getElementById('szene');
 const probe = new PerfGovernor({});
@@ -53,6 +54,7 @@ const ui = new UI({
   onQuality: (v) => perf.setManual(v === 'auto' ? 'auto' : Number(v)),
 });
 const research = new ResearchPanel({ onNews: (t) => ui.news(t) });
+const ending = new EndPanel();
 ui.onResearch = () => research.toggle(true);
 ui.onClose = () => {
   selection = null;
@@ -160,6 +162,7 @@ function onInit(init) {
   agents.reset(init);
   ui.setInit(init);
   research.updateSummary(init.stats.forschung);
+  if (init.stats.leben?.ausgestorben) ending.load();
   if (research.open) research.load();
   env.air = init.stats.luft.index;
   rig.setBounds(init.world.size);
@@ -189,6 +192,7 @@ function onDelta(msg) {
       case 'news': ui.news(ev.text); break;
       case 'hist': ui.addHistory(ev); break;
       case 'forschung': research.onEvent(ev.stand); break;
+      case 'ende': ending.load(); break;
       default: break;
     }
   }
