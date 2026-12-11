@@ -226,7 +226,7 @@ impl Simulation {
                 "art": "Wohngebäude",
                 "stufe": b.level,
                 "einwohner": res.len(),
-                "kapazitaet": CAP[b.level as usize],
+                "kapazitaet": self.capacity(b.level),
                 "arbeiter": working,
                 "zuhause": res.iter().filter(|r| r.ort == Ort::Home).count(),
                 "glueck": avg(&res),
@@ -247,7 +247,7 @@ impl Simulation {
                 _ => format!("Industrie ({branche})"),
             };
             let emission = if b.kind == BuildingKind::Industrie {
-                json!(round(2.0 + 1.2 * f64::from(b.anwesend)) as i64)
+                json!(round((2.0 + 1.2 * f64::from(b.anwesend)) * self.emission_factor(b)) as i64)
             } else {
                 Value::Null
             };

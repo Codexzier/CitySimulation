@@ -3,6 +3,7 @@
 use super::catalog;
 use super::model::*;
 use super::names::{NACHNAMEN, VORNAMEN_M, VORNAMEN_W};
+use super::tech::Ziel;
 use super::world::{Plot, RES_DISTRICTS};
 use super::Simulation;
 use crate::config::HOUR;
@@ -189,8 +190,19 @@ impl Simulation {
         }
     }
 
+    /// Plätze je Wohnstufe; Hochhäuser fassen mit Stahl (Technik 3) 24 statt 20.
+    pub fn capacity(&self, level: u8) -> usize {
+        let base = CAP[usize::from(level).min(3)];
+        if level >= 3 {
+            base + self.effect(Ziel::HochhausPlaetze).round().max(0.0) as usize
+        } else {
+            base
+        }
+    }
+
     pub(crate) fn immigration(&mut self, dt_sim: f64) {
-        self.immigration_acc += (dt_sim / HOUR) * self.cfg.einwohner_pro_stunde;
+        let rate = self.cfg.einwohner_pro_stunde * (1.0 + self.effect(Ziel::Zuzug));
+        self.immigration_acc += (dt_sim / HOUR) * rate;
         let mut guard = 0;
         while self.immigration_acc >= 1.0 && guard < 500 {
             guard += 1;
@@ -285,7 +297,7 @@ impl Simulation {
         let mut best: Option<u32> = None;
         let mut best_score = f64::INFINITY;
         for (rank, (id, _, n, level)) in list.iter().enumerate() {
-            let cap = CAP[*level as usize];
+            let cap = self.capacity(*level);
             if *n >= cap {
                 continue;
             }
@@ -495,6 +507,25 @@ mod tests {
             assert_eq!(s.residents.len(), n);
             assert!(!s.zuzug.aktiv);
             assert_eq!(s.zuzug.grund, "Leistungsgrenze erreicht");
+        }
+    }
+
+    mod capacity {
+        use crate::sim::testutil::{learn, sim};
+
+        #[test]
+        fn steel_lets_high_rises_hold_24() {
+            let mut s = sim(41);
+            assert_eq!(s.capacity(3), 20);
+            learn(&mut s, &["T1", "T2", "T3"]);
+            assert_eq!(s.capacity(3), 24);
+        }
+
+        #[test]
+        fn houses_keep_their_size() {
+            let mut s = sim(41);
+            learn(&mut s, &["T1", "T2", "T3"]);
+            assert_eq!((s.capacity(1), s.capacity(2)), (4, 10));
         }
     }
 }

@@ -116,7 +116,7 @@ impl Simulation {
             match b.kind {
                 BuildingKind::Wohnen => {
                     lv[(b.level as usize).clamp(1, 3) - 1] += 1;
-                    kapazitaet += CAP[b.level as usize];
+                    kapazitaet += self.capacity(b.level);
                 }
                 BuildingKind::Industrie => {
                     industrie += 1;

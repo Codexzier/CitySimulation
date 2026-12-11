@@ -189,6 +189,8 @@ impl Simulation {
         self.supply = s.versorgung.unwrap_or_default();
         self.research = s.forschung.unwrap_or_default();
         self.research.sanitize();
+        self.transit
+            .set_tempo(self.effect(super::tech::Ziel::BahnTempo));
         self.residents.clear();
         self.visible.clear();
         self.queue.clear();
@@ -221,8 +223,10 @@ impl Simulation {
             };
             let job = r.job.filter(|j| self.buildings.contains_key(j));
             let into = (((h - r.start) % 24.0) + 24.0) % 24.0;
-            let working =
-                job.is_some() && self.phase(r) != Phase::Rente && !self.homeoffice(r) && into < 8.0;
+            let working = job.is_some()
+                && self.phase(r) != Phase::Rente
+                && !self.homeoffice(r)
+                && into < self.shift_hours();
             if let (true, Some(job)) = (working, job) {
                 if let Some(b) = self.buildings.get_mut(&job) {
                     b.anwesend += 1;
@@ -233,7 +237,9 @@ impl Simulation {
                     r.at_work = true;
                     r.place = place;
                 });
-                let at = self.sim_ms + self.cal.hod_ms(8.0 - into) + self.rng.range(0.0, 20_000.0);
+                let at = self.sim_ms
+                    + self.cal.hod_ms(self.shift_hours() - into)
+                    + self.rng.range(0.0, 20_000.0);
                 self.schedule(rid, at, Action::Home);
             } else {
                 let at = self.sim_ms + self.rng.range(0.0, 30_000.0);

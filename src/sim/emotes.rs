@@ -169,7 +169,9 @@ impl Simulation {
     pub(crate) fn random_emotes(&mut self, dt_sim: f64) {
         // Raten in Echtzeit, damit auch im Zeitraffer nicht zu viele Blasen gleichzeitig erscheinen
         let sec = dt_sim / 1000.0 / self.cfg.zeitraffer;
-        self.emote_acc += self.visible.len() as f64 * sec * 0.035;
+        // Social Media: Gedankenblasen doppelt so oft
+        let rate = 0.035 * (1.0 + self.effect(super::tech::Ziel::Emotes));
+        self.emote_acc += self.visible.len() as f64 * sec * rate;
         let mut n = self.emote_acc.floor().min(10.0) as usize;
         self.emote_acc -= self.emote_acc.floor();
         if n > 0 && !self.visible.is_empty() {

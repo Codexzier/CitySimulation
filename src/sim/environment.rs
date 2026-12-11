@@ -1,6 +1,7 @@
 //! Umwelt: Schadstoffe von Verkehr, Industrie und Heizungen, Ausbreitung und Luftqualität.
 
 use super::model::*;
+use super::tech::Ziel;
 use super::Simulation;
 use crate::config::HOUR;
 use crate::util::{clamp, round};
@@ -28,12 +29,30 @@ impl Simulation {
         self.day_acc.emission_kg += kg;
     }
 
-    /// Luftqualität 0–100 an einer Kachel (ohne Kachel 100).
+    /// Luftqualität 0–100 an einer Kachel (ohne Kachel 100). Stadtbegrünung und
+    /// Bio-Kunst senken die wirksame Belastung um je 5 %.
     pub fn aqi_at(&self, k: Option<usize>) -> f64 {
         match k {
             None => 100.0,
-            Some(k) => 100.0 * (-f64::from(self.pollution[self.cell_of(k)]) / P0).exp(),
+            Some(k) => {
+                let p = f64::from(self.pollution[self.cell_of(k)])
+                    * (1.0 - self.effect(Ziel::Luft)).max(0.1);
+                100.0 * (-p / P0).exp()
+            }
         }
+    }
+
+    /// Emissionsfaktor einer Fabrik nach Forschung (Dampfmaschine +10 %, Filter −20 %,
+    /// Bio-Fertigung im Chemiepark −25 %, Erneuerbare Energie beim Kraftwerk −30 % …).
+    pub fn emission_factor(&self, b: &Building) -> f64 {
+        let mut f = 1.0 + self.effect(Ziel::FabrikEmission);
+        if b.branche.as_deref() == Some("Chemie") {
+            f *= 1.0 + self.effect(Ziel::ChemieEmission);
+        }
+        if b.key == super::supply::POWER_PLANT {
+            f *= 1.0 + self.effect(Ziel::KraftwerkEmission);
+        }
+        f.max(0.05)
     }
 
     pub(crate) fn environment(&mut self, dt_sim: f64) {
@@ -49,7 +68,8 @@ impl Simulation {
             let front = self.world.plots[b.plot].front;
             if b.kind == BuildingKind::Industrie {
                 if !b.arbeiter.is_empty() {
-                    sources.push((front, (2.0 + 1.2 * f64::from(b.anwesend)) * dt_h));
+                    let kg = (2.0 + 1.2 * f64::from(b.anwesend)) * self.emission_factor(b);
+                    sources.push((front, kg * dt_h));
                 }
             } else {
                 let home = b
@@ -193,6 +213,69 @@ mod tests {
                 *v = 200.0;
             }
             assert_eq!(s.air_quality().text, "sehr schlecht");
+        }
+    }
+
+    mod emission_factor {
+        use crate::sim::model::BuildingKind;
+        use crate::sim::testutil::{learn, sim};
+
+        #[test]
+        fn filters_and_steam_engine_add_up() {
+            let mut s = sim(31);
+            let id = s
+                .buildings
+                .values()
+                .find(|b| b.kind == BuildingKind::Industrie)
+                .unwrap()
+                .id;
+            assert_eq!(s.emission_factor(&s.buildings[&id]), 1.0);
+            learn(&mut s, &["T1", "U3"]);
+            assert!((s.emission_factor(&s.buildings[&id]) - 0.9).abs() < 1e-9);
+        }
+
+        #[test]
+        fn renewable_energy_only_cleans_power_plants() {
+            let mut s = sim(31);
+            learn(&mut s, &["U4"]);
+            let plant = s
+                .buildings
+                .values()
+                .find(|b| b.key == "fabrik_energie")
+                .unwrap();
+            assert!((s.emission_factor(plant) - 0.7).abs() < 1e-9);
+            let other = s
+                .buildings
+                .values()
+                .find(|b| b.kind == BuildingKind::Industrie && b.key != "fabrik_energie")
+                .unwrap();
+            assert_eq!(s.emission_factor(other), 1.0);
+        }
+    }
+
+    mod aqi_at {
+        use crate::sim::testutil::{learn, sim};
+
+        #[test]
+        fn greening_improves_air_at_the_same_pollution() {
+            let mut s = sim(32);
+            s.pollution[0] = 40.0;
+            let k = Some(0);
+            let before = s.aqi_at(k);
+            learn(
+                &mut s,
+                &[
+                    "K1", "U1", "M1", "U2", "U3", "T1", "T2", "T3", "T4", "T5", "U4", "I1", "I2",
+                    "U5",
+                ],
+            );
+            assert!(s.aqi_at(k) > before);
+        }
+
+        #[test]
+        fn no_tile_means_clean_air() {
+            let s = sim(32);
+            assert_eq!(s.aqi_at(None), 100.0);
         }
     }
 }

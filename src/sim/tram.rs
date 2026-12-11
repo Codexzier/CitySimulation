@@ -10,7 +10,9 @@ use std::collections::HashSet;
 
 impl Simulation {
     pub(crate) fn plan_tram_lines(&mut self) {
-        if self.transit.tram_count() >= self.cfg.max_tram_linien {
+        // Bahnausbau (Verkehr 2): zwei Strecken mehr möglich
+        let extra = self.effect(super::tech::Ziel::Bahnausbau).max(0.0) as usize;
+        if self.transit.tram_count() >= self.cfg.max_tram_linien + extra {
             return;
         }
         let now = self.sim_ms;
@@ -178,20 +180,7 @@ impl Simulation {
         self.world.version += 1;
         let roads = self.world.road_string();
         self.emit(Event::Roads { roads });
-        let lines = serde_json::to_value(self.transit.client_lines()).unwrap_or_default();
-        let stations = serde_json::to_value(self.transit.client_stations()).unwrap_or_default();
-        let blocked = self
-            .world
-            .plots
-            .iter()
-            .filter(|p| p.blocked)
-            .map(|p| p.id)
-            .collect();
-        self.emit(Event::Line {
-            lines,
-            stations,
-            plots: blocked,
-        });
+        self.emit_lines();
         let line_name = self.transit.lines[idx].name.clone();
         let weg = if left_city > 0 {
             format!(", {left_city} weggezogen")
@@ -238,6 +227,24 @@ impl Simulation {
             }
         }
         best
+    }
+
+    /// Schickt alle Linien, Stationen und Gleisgrundstücke an die Browser.
+    pub(crate) fn emit_lines(&mut self) {
+        let lines = serde_json::to_value(self.transit.client_lines()).unwrap_or_default();
+        let stations = serde_json::to_value(self.transit.client_stations()).unwrap_or_default();
+        let blocked = self
+            .world
+            .plots
+            .iter()
+            .filter(|p| p.blocked)
+            .map(|p| p.id)
+            .collect();
+        self.emit(Event::Line {
+            lines,
+            stations,
+            plots: blocked,
+        });
     }
 
     /// Reißt ein Gebäude ab; liefert die Bewohner, die eine neue Wohnung brauchen.

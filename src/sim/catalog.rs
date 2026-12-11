@@ -96,6 +96,7 @@ pub const CATALOG: &[BuildingType] = &[
     t("fabrik_chemie", "Chemiewerk", Industrie, 1, [1.7, 1.4, 1.3], "#a39e7c", None, 0, 0, "Arbeitsplätze, Emission"),
     t("fabrik_energie", "Kraftwerk", Industrie, 1, [1.7, 1.5, 1.5], "#9b7d6a", None, 0, 0, "Strom für etwa 1000 Einwohner samt Arbeitsplätzen"),
     t("fabrik_logistik", "Lagerhalle", Industrie, 1, [1.8, 1.4, 1.0], "#a8927a", None, 0, 0, "Arbeitsplätze"),
+    t("fabrik_textil", "Textilfabrik", Industrie, 1, [1.7, 1.4, 1.1], "#9c8fb0", None, 0, 0, "Arbeitsplätze, Emission (ab Technik 2 Webstühle)"),
     t("fabrik_lebensmittel", "Lebensmittelfabrik", Industrie, 1, [1.7, 1.4, 1.1], "#b59a6e", None, 0, 0, "verarbeitet die Ernte, zählt als Lager"),
     t("bauernhof", "Bauernhof", Versorgung, 1, [1.6, 1.6, 0.6], "#c9b458", None, 20, 0, "Arbeitsplatz der Bauern, Ernte"),
     t("lager", "Lager", Versorgung, 1, [1.6, 1.4, 1.0], "#c08a4a", None, 4, 0, "Nahrungsvorrat für 3 Tage"),
@@ -138,6 +139,7 @@ pub fn factory_key(branche: &str) -> &'static str {
         "Energie" => "fabrik_energie",
         "Logistik" => "fabrik_logistik",
         "Lebensmittel" => "fabrik_lebensmittel",
+        "Textil" => "fabrik_textil",
         _ => "fabrik_metall",
     }
 }

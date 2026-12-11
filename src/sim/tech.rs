@@ -150,7 +150,9 @@ impl Ziel {
             SchulPlaetze | Absolventen | Berufe | Freundschaften | KuenstlicheBefruchtung => {
                 Some("Einwohnerleben (B5)")
             }
-            Homeoffice | Teilzeit | Kino | Kreativberufe | Rohstoffe => Some("Wirtschaft (B6)"),
+            Homeoffice | Teilzeit | Kino | Kreativberufe | Rohstoffe | AutomationAerger => {
+                Some("Wirtschaft (B6)")
+            }
             Krankheit | Impfprogramm | Quarantaene | Entdeckung | Urteile | Vorwarnung
             | Rueckfall | Einsatz | SozialeMedien | Abstimmung => {
                 Some("Katastrophen, Gesetze, Politik (B7)")

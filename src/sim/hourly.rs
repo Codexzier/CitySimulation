@@ -2,6 +2,7 @@
 
 use super::model::*;
 use super::stats::Stats;
+use super::tech::Ziel;
 use super::world::DISTRICTS;
 use super::Simulation;
 use crate::config::DAY;
@@ -62,17 +63,33 @@ impl Simulation {
             return;
         };
         let w = &self.weather.aktuell;
-        let mut h: f64 = 55.0;
+        let fx = |z: Ziel| self.effect(z);
+        // Forschung: allgemeines Glück (Webstühle, Narkose, Film/TV …)
+        let mut h: f64 = 55.0 + fx(Ziel::GlueckAlle);
         let phase = self.phase(r);
+        let job = r.job.and_then(|j| self.buildings.get(&j));
         if phase == Phase::Rente {
             h += 8.0;
-        } else if r.job.is_some() {
+        } else if let Some(job) = job {
             h += if phase == Phase::Azubi { 8.0 } else { 12.0 };
+            h += fx(Ziel::GlueckArbeitnehmer);
+            if job.kind == BuildingKind::Industrie {
+                h += fx(Ziel::GlueckFabrik);
+            }
         } else {
-            h -= 18.0;
+            // BGE und Post-Arbeit-Gesellschaft nehmen den Ärger über Arbeitslosigkeit
+            h -= 18.0 * (1.0 + fx(Ziel::ArbeitslosAerger)).max(0.0);
         }
+        if r.w {
+            h += fx(Ziel::GlueckFrauen);
+        }
+        // Überwachung (Vorhersagende Analyse) entfällt mit KI-Ethik
+        if !self.research.has("S9") {
+            h += fx(Ziel::Ueberwachung);
+        }
+        let pendel = (1.0 + fx(Ziel::PendelAerger)).max(0.0);
         if r.pendel > 0.0 {
-            h -= clamp((r.pendel - 60.0) / 8.0, 0.0, 18.0);
+            h -= clamp((r.pendel - 60.0) / 8.0, 0.0, 18.0) * pendel;
         }
         if r.stau != 0.0 && now - r.stau < self.cycle_ms {
             h -= 8.0;
@@ -81,8 +98,11 @@ impl Simulation {
             let plot = &self.world.plots[home.plot];
             h -= (100.0 - self.aqi_at(Some(plot.front))) * 0.25;
             h += [0.0, 6.0, 2.0, -1.0][home.level as usize];
+            if home.level >= 3 {
+                h += fx(Ziel::GlueckHochhaus);
+            }
             if plot.dist < 12.0 {
-                h += 4.0; // Park in der Nähe
+                h += 4.0 + fx(Ziel::GlueckPark); // Park in der Nähe
             }
             if self
                 .transit
@@ -94,23 +114,26 @@ impl Simulation {
             }
         }
         use super::weather::WeatherType::*;
+        // Impressionismus: Sonne wirkt doppelt; Rundfunk: Wetterärger halbiert
+        let aerger = (1.0 + fx(Ziel::WetterAerger)).max(0.0);
         if matches!(w.typ, Klar | Heiter) && (12.0..=26.0).contains(&w.temp) {
-            h += 6.0;
+            h += 6.0 * (1.0 + fx(Ziel::Sonne));
         }
         if matches!(w.typ, Regen | Gewitter) {
-            h -= 4.0;
+            h -= 4.0 * aerger;
         }
         if w.temp > 28.0 {
-            h -= 6.0;
+            h -= 6.0 * aerger;
         }
         if w.temp < -5.0 {
-            h -= 4.0;
+            h -= 4.0 * aerger;
         }
         if r.partner.is_some() {
             h += 10.0;
         }
         if r.umzug != 0.0 {
-            h -= 20.0 * (-(now - r.umzug) / (2.0 * DAY)).exp();
+            let umzug = (1.0 + fx(Ziel::UmzugAerger)).max(0.0);
+            h -= 20.0 * umzug * (-(now - r.umzug) / (2.0 * DAY)).exp();
         }
         if r.trauer != 0.0 {
             h -= 15.0 * (-(now - r.trauer) / (3.0 * DAY)).exp();
@@ -120,6 +143,11 @@ impl Simulation {
         h -= MANGEL_NAHRUNG * m.nahrung.min(1.0)
             + MANGEL_WASSER * m.wasser.min(1.0)
             + MANGEL_STROM * m.strom.min(1.0);
+        // Wohlfahrtsstaat: Arbeitslose und Rentner fallen nicht unter 30
+        let boden = fx(Ziel::GlueckBoden);
+        if boden > 0.0 && (phase == Phase::Rente || job.is_none()) {
+            h = h.max(boden);
+        }
         let h = clamp(h, 0.0, 100.0);
         self.set_resident(rid, |r| {
             r.glueck = clamp(r.glueck + (h - r.glueck) * 0.35, 0.0, 100.0)
@@ -299,6 +327,42 @@ mod tests {
                 let g = s.residents[&rid].glueck;
                 assert!((0.0..=100.0).contains(&g));
             }
+        }
+    }
+
+    mod research_happiness {
+        use super::*;
+        use crate::sim::testutil::learn;
+
+        fn settle(s: &mut crate::sim::Simulation, rid: u32) -> f64 {
+            for _ in 0..30 {
+                s.update_happiness(rid);
+            }
+            s.residents[&rid].glueck
+        }
+
+        #[test]
+        fn looms_make_everybody_two_points_happier() {
+            let mut a = sim(71);
+            let mut b = sim(71);
+            learn(&mut b, &["T1", "T2"]);
+            let rid = *a.residents.keys().next().unwrap();
+            let (ga, gb) = (settle(&mut a, rid), settle(&mut b, rid));
+            assert!((gb - ga - 2.0).abs() < 0.5 || gb == 100.0, "{ga} {gb}");
+        }
+
+        #[test]
+        fn welfare_state_keeps_the_unemployed_at_30() {
+            let mut s = sim(71);
+            let rid = *s.residents.keys().next().unwrap();
+            s.quit_job(rid);
+            s.supply.mangel.nahrung = 1.0;
+            s.supply.mangel.wasser = 1.0;
+            s.set_resident(rid, |r| r.umzug = 1.0);
+            let low = settle(&mut s, rid);
+            learn(&mut s, &["M1", "S1", "T1", "S2", "S3", "S4", "S5"]);
+            let floor = settle(&mut s, rid);
+            assert!(floor >= 29.9 && floor > low, "{low} {floor}");
         }
     }
 }

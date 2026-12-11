@@ -5,6 +5,7 @@ use super::model::*;
 use super::names::{berufe, betriebsnamen, branchen_je_viertel};
 use super::population::address;
 use super::supply::FARM;
+use super::tech::Ziel;
 use super::world::{World, DISTRICTS, IND_DISTRICTS};
 use super::Simulation;
 use crate::util::{clamp, round};
@@ -54,19 +55,24 @@ impl Simulation {
             .iter()
             .copied()
             .find(|p| self.world.plots[*p].is_free())?;
-        let (letter, sx, sz) = *self.rng.pick(&IND_SIZES);
+        let (letter, _, _) = *self.rng.pick(&IND_SIZES);
         let branche: &str = match branche {
             Some(b) => b,
             None => {
-                let pool: Vec<&str> = branchen_je_viertel(d)
+                let mut pool: Vec<&str> = branchen_je_viertel(d)
                     .iter()
                     .copied()
                     .filter(|b| *b != "Energie")
                     .collect();
+                // Technik 2 Webstühle: neue Branche im Metallviertel
+                if d == 1 && self.effect(Ziel::BrancheTextil) > 0.0 {
+                    pool.push("Textil");
+                }
                 self.rng.pick(&pool)
             }
         };
-        let jobs = clamp(round(sx * sz * 6.0), 6.0, 26.0) as u32;
+        let variante = letter as u8 - b'a';
+        let jobs = self.factory_jobs(variante, branche);
         let name = format!(
             "{} {}",
             self.rng.pick(betriebsnamen(branche)),
@@ -81,7 +87,7 @@ impl Simulation {
             d,
             level: 1,
             key: catalog::factory_key(branche).to_string(),
-            variante: (letter as u8 - b'a'),
+            variante,
             model: None,
             bewohner: Vec::new(),
             arbeiter: Vec::new(),
@@ -96,6 +102,44 @@ impl Simulation {
         };
         self.add_building(b);
         Some(id)
+    }
+
+    /// Arbeitsplätze einer Fabrik: Grundfläche des Modells × 6 (6–26), mit
+    /// Forschung mehr (Dampfmaschine, Fließband) oder weniger (Autonome Fertigung).
+    pub(crate) fn factory_jobs(&self, variante: u8, branche: &str) -> u32 {
+        let (_, sx, sz) = IND_SIZES[usize::from(variante) % IND_SIZES.len()];
+        let base = clamp(round(sx * sz * 6.0), 6.0, 26.0);
+        let mut f = 1.0 + self.effect(Ziel::FabrikJobs);
+        if branche == "Logistik" {
+            f += self.effect(Ziel::LogistikJobs);
+        }
+        round(base * f.max(0.1)).max(2.0) as u32
+    }
+
+    /// Stellen aller Fabriken nach der Forschung neu setzen; wer keinen Platz mehr
+    /// hat (zuletzt Eingestellte zuerst), sucht neue Arbeit.
+    pub(crate) fn refresh_factory_jobs(&mut self) {
+        let ids: Vec<u32> = self
+            .buildings
+            .values()
+            .filter(|b| b.kind == BuildingKind::Industrie)
+            .map(|b| b.id)
+            .collect();
+        for id in ids {
+            let (variante, branche) = {
+                let b = &self.buildings[&id];
+                (b.variante, b.branche.clone().unwrap_or_default())
+            };
+            let jobs = self.factory_jobs(variante, &branche);
+            let Some(b) = self.buildings.get_mut(&id) else {
+                continue;
+            };
+            b.jobs = jobs;
+            let extra: Vec<u32> = b.arbeiter.iter().skip(jobs as usize).copied().collect();
+            for rid in extra {
+                self.quit_job(rid);
+            }
+        }
     }
 
     /// Sucht Arbeit in der Nähe; baut eine Fabrik, wenn keine Stelle frei ist.
@@ -348,6 +392,100 @@ mod tests {
             s.quit_job(rid);
             s.quit_job(rid);
             assert_eq!(s.residents[&rid].job, None);
+        }
+    }
+
+    mod factory_jobs {
+        use crate::sim::testutil::{learn, sim};
+
+        #[test]
+        fn steam_engine_adds_ten_percent() {
+            let mut s = sim(21);
+            let before = s.factory_jobs(0, "Metall");
+            learn(&mut s, &["T1"]);
+            assert_eq!(
+                s.factory_jobs(0, "Metall"),
+                (before as f64 * 1.1).round() as u32
+            );
+        }
+
+        #[test]
+        fn globalisation_only_helps_logistics() {
+            let mut s = sim(21);
+            learn(&mut s, &["S6"]);
+            let base = crate::util::clamp(crate::util::round(2.08 * 1.24 * 6.0), 6.0, 26.0);
+            assert_eq!(s.factory_jobs(0, "Metall"), base as u32);
+            assert_eq!(s.factory_jobs(0, "Logistik"), (base * 1.2).round() as u32);
+        }
+    }
+
+    mod refresh_factory_jobs {
+        use crate::sim::model::BuildingKind;
+        use crate::sim::testutil::{learn, sim};
+
+        #[test]
+        fn autonomous_production_cuts_jobs_and_lets_workers_go() {
+            let mut s = sim(22);
+            for _ in 0..200 {
+                s.spawn_resident(0.0);
+            }
+            let id = s
+                .buildings
+                .values()
+                .filter(|b| b.kind == BuildingKind::Industrie)
+                .max_by_key(|b| b.arbeiter.len())
+                .unwrap()
+                .id;
+            let before = s.buildings[&id].jobs;
+            learn(&mut s, &["T11"]);
+            let b = &s.buildings[&id];
+            assert!(b.jobs < before);
+            assert!(b.arbeiter.len() <= b.jobs as usize);
+        }
+
+        #[test]
+        fn new_factories_get_research_jobs_too() {
+            let mut s = sim(22);
+            learn(&mut s, &["T1", "T5"]);
+            let id = s.build_factory(1).unwrap();
+            let b = &s.buildings[&id];
+            assert_eq!(
+                b.jobs,
+                s.factory_jobs(b.variante, b.branche.as_deref().unwrap())
+            );
+        }
+    }
+
+    mod textile_branch {
+        use crate::sim::testutil::{learn, sim};
+
+        #[test]
+        fn looms_bring_textile_factories_to_the_metal_district() {
+            let mut s = sim(23);
+            learn(&mut s, &["T1", "T2"]);
+            let mut seen = false;
+            for _ in 0..40 {
+                if let Some(id) = s.build_factory(1) {
+                    let b = &s.buildings[&id];
+                    if b.branche.as_deref() == Some("Textil") {
+                        assert_eq!(b.key, "fabrik_textil");
+                        seen = true;
+                    }
+                }
+            }
+            assert!(seen);
+        }
+
+        #[test]
+        fn without_looms_there_is_no_textile() {
+            let mut s = sim(23);
+            for _ in 0..40 {
+                s.build_factory(1);
+            }
+            assert!(s
+                .buildings
+                .values()
+                .all(|b| b.branche.as_deref() != Some("Textil")));
         }
     }
 }

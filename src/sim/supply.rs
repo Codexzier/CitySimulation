@@ -14,6 +14,7 @@ use super::calendar::Season;
 use super::catalog;
 use super::model::*;
 use super::population::{address, RES_STREETS};
+use super::tech::Ziel;
 use super::work::IND_STREETS;
 use super::world::{BLOCK, DISTRICTS, IND_DISTRICTS, RES_DISTRICTS};
 use super::Simulation;
@@ -29,10 +30,6 @@ pub const SEWAGE_PLANT: &str = "klaerwerk";
 /// Die Lebensmittelfabrik zählt als Lager (Spezifikation Versorgung, Rückfrage 3).
 pub const FOOD_FACTORY: &str = "fabrik_lebensmittel";
 
-/// Einwohner, die ein Bauer ernährt (Startstufe; die Landwirtschaftstechnik hebt das später an)
-pub const EINWOHNER_JE_BAUER: f64 = 5.0;
-/// Anteil der Einwohner, die Bauern sind
-pub const BAUERN_ANTEIL: f64 = 0.2;
 /// Ein Lager fasst so viele Tagesbedarfe der Stadt
 pub const LAGER_TAGE: f64 = 3.0;
 /// Einwohner (samt Arbeitsplätzen), die ein Kraftwerk versorgt
@@ -249,8 +246,18 @@ impl Simulation {
             .sum()
     }
 
+    /// Einwohner, die ein Bauer ernährt: 5 zum Start (1/5 der Einwohner sind
+    /// Bauern), mit jeder Landwirtschaftsstufe mehr (Technologiebaum L1–L8).
+    pub fn feeds_per_farmer(&self) -> f64 {
+        let stufe = (1..=8u8)
+            .rev()
+            .find(|n| self.research.has(&format!("L{n}")))
+            .unwrap_or(0);
+        super::tech::einwohner_je_bauer(stufe, self.cfg.max_einwohner)
+    }
+
     pub fn farmers_needed(&self) -> usize {
-        (self.residents.len() as f64 * BAUERN_ANTEIL).ceil() as usize
+        (self.residents.len() as f64 / self.feeds_per_farmer()).ceil() as usize
     }
 
     /// Lager und Lebensmittelfabriken
@@ -262,8 +269,11 @@ impl Simulation {
     }
 
     /// Lagergröße: je Lager 3 Tagesbedarfe der Stadt.
-    fn food_capacity(&self) -> f64 {
-        LAGER_TAGE * self.residents.len() as f64 * self.food_stores() as f64
+    pub(crate) fn food_capacity(&self) -> f64 {
+        LAGER_TAGE
+            * self.residents.len() as f64
+            * self.food_stores() as f64
+            * (1.0 + self.effect(Ziel::LagerFaktor))
     }
 
     /// Lager, die für den Winter gebraucht werden: der Fehlbedarf einer Jahreszeit
@@ -274,13 +284,31 @@ impl Simulation {
         ((deficit / LAGER_TAGE).ceil() as usize).max(1)
     }
 
+    /// Erntefaktor jetzt; Wolkenimpfen halbiert den Ausfall durch Dürre.
+    pub(crate) fn harvest_now(&self, season: Season) -> f64 {
+        let normal = harvest_factor(season, false);
+        if !self.weather.aktuell.trockenzeit {
+            return normal;
+        }
+        let dry = harvest_factor(season, true);
+        let schutz = (-self.effect(Ziel::Duerre)).clamp(0.0, 1.0);
+        dry + (normal - dry) * schutz
+    }
+
     fn power_plants(&self) -> usize {
         self.count_key(POWER_PLANT)
     }
 
     /// Strombedarf in Einwohnern (samt Arbeitsplätzen) bei der aktuellen Jahreszeit.
-    fn power_demand(&self) -> f64 {
-        self.residents.len() as f64 * power_factor(self.cal.season(self.sim_ms))
+    pub(crate) fn power_demand(&self) -> f64 {
+        self.residents.len() as f64
+            * power_factor(self.cal.season(self.sim_ms))
+            * (1.0 + self.effect(Ziel::Stromverbrauch)).max(0.1)
+    }
+
+    /// Leistung eines Kraftwerks in Einwohnern (Stromnetz-Ausbau +25 %).
+    pub(crate) fn plant_capacity(&self) -> f64 {
+        KRAFTWERK_EINWOHNER * (1.0 + self.effect(Ziel::KraftwerkLeistung))
     }
 
     /// Start der Versorgung (neue Stadt oder älterer Spielstand ohne Versorgung):
@@ -326,10 +354,8 @@ impl Simulation {
 
         // Nahrung
         let bedarf = pop / 24.0;
-        let erzeugt = self.farmers() as f64
-            * EINWOHNER_JE_BAUER
-            * harvest_factor(season, self.weather.aktuell.trockenzeit)
-            / 24.0;
+        let erzeugt =
+            self.farmers() as f64 * self.feeds_per_farmer() * self.harvest_now(season) / 24.0;
         let cap = self.food_capacity();
         let mut verfallen = self.supply.lager.resize(cap);
         let fehlend = if erzeugt >= bedarf {
@@ -373,7 +399,7 @@ impl Simulation {
             .add(geliefert, geklaert, 0.0, 0.0);
 
         // Strom
-        let leistung = self.power_plants() as f64 * KRAFTWERK_EINWOHNER / 24.0;
+        let leistung = self.power_plants() as f64 * self.plant_capacity() / 24.0;
         let bedarf = self.power_demand() / 24.0;
         let fehlend = (bedarf - leistung).max(0.0);
         self.supply.heute.strom.add(leistung, bedarf, fehlend, 0.0);
@@ -392,8 +418,10 @@ impl Simulation {
             }
         }
         let mut angefallen = 0.0;
+        // Mülltrennung −20 %, Kreislaufwirtschaft −30 %
+        let menge = (1.0 + self.effect(Ziel::Muell)).max(0.1);
         for (d, n) in per_district.iter().enumerate() {
-            let m = *n as f64 / 24.0;
+            let m = *n as f64 * menge / 24.0;
             self.supply.muell[d] += m;
             angefallen += m;
         }
@@ -454,7 +482,7 @@ impl Simulation {
         }
         let plants = self.power_plants();
         if plants == 0
-            || self.power_demand() >= KRAFTWERK_NEUBAU_AB * plants as f64 * KRAFTWERK_EINWOHNER
+            || self.power_demand() >= KRAFTWERK_NEUBAU_AB * plants as f64 * self.plant_capacity()
         {
             let d = std::iter::once(3)
                 .chain(IND_DISTRICTS)
@@ -550,10 +578,14 @@ impl Simulation {
     /// Fehlen Bauern, wechseln Arbeitslose und dann Fabrikarbeiter (nicht gerade
     /// in der Schicht) auf die Höfe: Hofstellen werden vor Fabrikstellen besetzt.
     pub(crate) fn recruit_farmers(&mut self) {
-        let missing = self
-            .farmers_needed()
-            .saturating_sub(self.farmers())
-            .min(BAUERN_JE_STUNDE);
+        let (have, need) = (self.farmers(), self.farmers_needed());
+        let farm_jobs = catalog::get(FARM).map_or(20, |t| t.jobs) as usize;
+        if have > need + farm_jobs {
+            // bessere Landwirtschaft: überzählige Bauern suchen andere Arbeit
+            self.release_farmers((have - need).min(BAUERN_JE_STUNDE));
+            return;
+        }
+        let missing = need.saturating_sub(have).min(BAUERN_JE_STUNDE);
         if missing == 0 {
             return;
         }
@@ -583,6 +615,21 @@ impl Simulation {
         }
     }
 
+    fn release_farmers(&mut self, n: usize) {
+        let ids: Vec<u32> = self
+            .buildings
+            .values()
+            .filter(|b| b.key == FARM)
+            .flat_map(|b| b.arbeiter.iter().copied())
+            .filter(|rid| self.residents.get(rid).is_some_and(|r| !r.at_work))
+            .take(n)
+            .collect();
+        for rid in ids {
+            self.quit_job(rid);
+            self.find_job(rid);
+        }
+    }
+
     /// Tagesabschluss: heutige Bilanz wird zu „gestern“.
     pub(crate) fn close_supply_day(&mut self) -> SupplyDay {
         let day = std::mem::take(&mut self.supply.heute);
@@ -607,10 +654,7 @@ impl Simulation {
                 },
                 bauern: self.farmers(),
                 bauern_soll: self.farmers_needed(),
-                erntefaktor: harvest_factor(
-                    self.cal.season(self.sim_ms),
-                    self.weather.aktuell.trockenzeit,
-                ),
+                erntefaktor: self.harvest_now(self.cal.season(self.sim_ms)),
                 mangel: round(s.mangel.nahrung * 100.0),
             },
             wasser: UtilStats {
@@ -864,6 +908,74 @@ mod tests {
             // Tag 4 (Index 3) ist zu Ende: jedes Viertel wurde pünktlich geleert
             assert!(s.overdue_districts(3, 23).is_empty());
             assert!(s.supply.abgeholt.iter().all(|a| (1..=3).contains(a)));
+        }
+    }
+
+    mod feeds_per_farmer {
+        use super::*;
+        use crate::sim::testutil::learn;
+
+        #[test]
+        fn agriculture_stages_follow_the_table() {
+            let mut s = sim(51);
+            assert_eq!(s.feeds_per_farmer(), 5.0);
+            learn(&mut s, &["L1", "L2"]);
+            assert_eq!(s.feeds_per_farmer(), 12.0);
+        }
+
+        #[test]
+        fn fewer_farmers_are_needed_and_the_rest_moves_on() {
+            let mut s = sim(51);
+            for _ in 0..300 {
+                s.spawn_resident(0.0);
+            }
+            hours(&mut s, 2);
+            let before = s.farmers_needed();
+            learn(&mut s, &["L1", "L2", "L3", "L4"]);
+            assert!(s.farmers_needed() * 4 < before);
+            for _ in 0..30 {
+                s.recruit_farmers();
+            }
+            assert!(s.farmers() <= s.farmers_needed() + 20);
+        }
+    }
+
+    mod research_effects {
+        use super::*;
+        use crate::sim::testutil::learn;
+
+        #[test]
+        fn grid_expansion_raises_plant_capacity_and_smart_grid_cuts_demand() {
+            let mut s = sim(52);
+            let (cap, demand) = (s.plant_capacity(), s.power_demand());
+            learn(
+                &mut s,
+                &[
+                    "T1", "T2", "T3", "T4", "I1", "I2", "T5", "T6", "S2", "T7", "T8", "I3", "I4",
+                    "L1", "L2", "L3", "L4", "I5",
+                ],
+            );
+            assert_eq!(s.plant_capacity(), cap * 1.25);
+            assert!((s.power_demand() - demand * 0.9).abs() < 1e-9);
+        }
+
+        #[test]
+        fn storage_doubles_and_cloud_seeding_halves_drought_losses() {
+            let mut s = sim(52);
+            let cap = s.food_capacity();
+            learn(&mut s, &["I1"]);
+            assert_eq!(s.food_capacity(), cap * 2.0);
+            s.weather.aktuell.trockenzeit = true;
+            assert_eq!(s.harvest_now(Season::Sommer), 0.5);
+            learn(
+                &mut s,
+                &[
+                    "T1", "T2", "T3", "T4", "T5", "S2", "T6", "T7", "T8", "L1", "L2", "L3", "L4",
+                    "U1", "M1", "U2", "U3", "I2", "U4", "K1", "U5", "U6", "M2", "M3", "M4", "M5",
+                    "T9", "U7", "U8",
+                ],
+            );
+            assert!((s.harvest_now(Season::Sommer) - 0.85).abs() < 1e-9);
         }
     }
 }

@@ -390,8 +390,13 @@ impl Simulation {
         self.refresh_effects();
     }
 
-    /// Zieht abgeleitete Größen nach (Fabrikstellen); auch nach dem Laden.
-    pub(crate) fn refresh_effects(&mut self) {}
+    /// Zieht abgeleitete Größen nach: Fabrikstellen und Bahntempo (auch nach dem Laden).
+    pub(crate) fn refresh_effects(&mut self) {
+        self.refresh_factory_jobs();
+        if self.transit.set_tempo(self.effect(Ziel::BahnTempo)) {
+            self.emit_lines();
+        }
+    }
 
     pub fn research_summary(&self) -> ResearchSummary {
         let r = &self.research;

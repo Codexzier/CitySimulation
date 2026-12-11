@@ -185,6 +185,8 @@ pub struct Transit {
     pub street_idx: usize,
     /// Mitfahrende je Fahrzeug: (Linie, Fahrzeug) -> Einwohner
     pub passengers: HashMap<(u32, usize), Vec<u32>>,
+    /// Tempozuschlag aus der Forschung (Elektrifizierung +15 %), nicht gespeichert
+    pub tempo: f64,
 }
 
 // ---------------------------------------------------------------- Speicherformat
@@ -288,6 +290,20 @@ impl Transit {
             next_line_id: 1,
             ..Default::default()
         }
+    }
+
+    /// Setzt den Tempozuschlag für alle Linien und rechnet die Fahrpläne neu.
+    /// Liefert `true`, wenn sich etwas geändert hat.
+    pub fn set_tempo(&mut self, tempo: f64) -> bool {
+        if (tempo - self.tempo).abs() < 1e-9 {
+            return false;
+        }
+        self.tempo = tempo;
+        for line in &mut self.lines {
+            line.speed = line_type(line.kind).speed * (1.0 + tempo);
+            Self::build_timetable(line);
+        }
+        true
     }
 
     pub fn line(&self, id: u32) -> Option<&Line> {
@@ -462,7 +478,7 @@ impl Transit {
             length,
             stops,
             vehicles,
-            speed: ty.speed,
+            speed: ty.speed * (1.0 + self.tempo),
             dwell: ty.dwell,
             epoch,
             capacity: ty.capacity,
@@ -1101,6 +1117,27 @@ mod tests {
             assert_eq!(t2.next_line_id, 3);
             assert_eq!(t2.lines[1].period, t.lines[1].period);
             assert!(w2.rail.iter().any(|r| *r > 0));
+        }
+    }
+
+    mod set_tempo {
+        use super::*;
+
+        #[test]
+        fn electrification_makes_trains_faster_and_shortens_the_period() {
+            let (_, mut t) = ring();
+            let before = t.lines[0].period;
+            assert!(t.set_tempo(0.15));
+            assert!((t.lines[0].speed - 1.7 * 1.15).abs() < 1e-9);
+            assert!(t.lines[0].period < before);
+        }
+
+        #[test]
+        fn same_tempo_changes_nothing() {
+            let (_, mut t) = ring();
+            assert!(!t.set_tempo(0.0));
+            t.set_tempo(0.15);
+            assert!(!t.set_tempo(0.15));
         }
     }
 }

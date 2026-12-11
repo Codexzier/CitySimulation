@@ -23,3 +23,12 @@ pub(crate) fn sim(seed: u32) -> Simulation {
     s.init(None);
     s
 }
+
+/// Trägt Forschungsstufen als erforscht ein und zieht die Wirkungen nach.
+pub(crate) fn learn(s: &mut Simulation, ids: &[&str]) {
+    for id in ids {
+        s.research.erforscht.push((*id).to_string());
+    }
+    s.research.refresh();
+    s.refresh_effects();
+}

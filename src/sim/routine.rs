@@ -5,6 +5,7 @@ use super::model::*;
 use super::paths::{
     flatten, offset_right, poly_length, round_corners, simplify, tiles_to_points, Mode, Pt,
 };
+use super::tech::Ziel;
 use super::transit::Transit;
 use super::world::{World, ROAD};
 use super::Simulation;
@@ -31,8 +32,11 @@ impl Simulation {
         // Angestellte im Homeoffice bleiben zu Hause wie Rentner
         let working = r.job.is_some() && self.phase(r) != Phase::Rente && !self.homeoffice(r);
         let bad = self.weather.aktuell.typ.is_bad();
-        let leisure_chance =
-            (if bad { 0.15 } else { 0.4 }) * (if self.perf.gedrosselt { 0.3 } else { 1.0 });
+        // Metaversum-Erlebnisse: Freizeitwege seltener
+        let leisure_factor = (1.0 + self.effect(Ziel::Freizeitwege)).max(0.0);
+        let leisure_chance = (if bad { 0.15 } else { 0.4 })
+            * (if self.perf.gedrosselt { 0.3 } else { 1.0 })
+            * leisure_factor;
         let (schicht, start, freizeit, ausfluege) = (r.schicht, r.start, r.freizeit, r.ausfluege);
         if working {
             let evening = if schicht == Schicht::Tag {
@@ -73,7 +77,7 @@ impl Simulation {
         } else {
             0
         };
-        if (8.5..18.0).contains(&h) && outings < 2 && self.rng.chance(0.65) {
+        if (8.5..18.0).contains(&h) && outings < 2 && self.rng.chance(0.65 * leisure_factor) {
             self.set_resident(rid, |r| {
                 r.freizeit = ci;
                 r.ausfluege = Some(outings + 1);
@@ -84,6 +88,11 @@ impl Simulation {
         }
         let at = self.cal.next_hod(t, self.rng.range(8.6, 12.0));
         self.schedule(rid, at, Action::Plan);
+    }
+
+    /// Schichtlänge in Stunden (Gewerkschaften: eine Stunde kürzer).
+    pub fn shift_hours(&self) -> f64 {
+        (8.0 + self.effect(Ziel::Schichtdauer)).max(4.0)
     }
 
     pub(crate) fn set_resident(&mut self, rid: u32, f: impl FnOnce(&mut Resident)) {
@@ -270,7 +279,10 @@ impl Simulation {
                 TravelMode::Auto => self.day_acc.auto += 1.0,
                 TravelMode::Bahn => self.day_acc.bahn += 1.0,
             }
-            trip.work_end = now + self.cal.hod_ms(8.0 + self.rng.range(-0.3, 0.4));
+            trip.work_end = now
+                + self
+                    .cal
+                    .hod_ms(self.shift_hours() + self.rng.range(-0.3, 0.4));
             if mode == TravelMode::Auto {
                 let hd = home.and_then(|h| self.buildings.get(&h)).map(|b| b.d);
                 let jd = job.and_then(|j| self.buildings.get(&j)).map(|b| b.d);
@@ -293,7 +305,12 @@ impl Simulation {
         let Some(r) = self.residents.get(&rid) else {
             return (Vec::new(), TravelMode::Fuss);
         };
-        let (has_car, eco) = (r.auto, r.eco);
+        let (mut has_car, eco) = (r.auto, r.eco);
+        // Carsharing: ein Teil der Autobesitzer lässt das Auto stehen
+        let autos = self.effect(Ziel::Autos);
+        if has_car && autos < 0.0 {
+            has_car = self.rng.chance((1.0 + autos).max(0.0));
+        }
         let blocks = World::blocks_between(from.door.0, from.door.1, to.door.0, to.door.1);
         if blocks <= self.cfg.zu_fuss_bloecke {
             return (vec![self.walk_leg(rid, from, to)], TravelMode::Fuss);
@@ -386,7 +403,9 @@ impl Simulation {
         let len = poly_length(&core);
         let load: i64 = tiles.iter().map(|k| i64::from(self.tile_load[*k])).sum();
         let avg = load as f64 / tiles.len() as f64;
-        let cong = 1.0 + (avg - 1.2).max(0.0) * 0.4;
+        // Straßenausbau, Verkehrsleitsystem, KI-Ampeln, autonome Fahrzeuge: weniger Stau
+        let stau = (1.0 + self.effect(Ziel::Stau)).max(0.1);
+        let cong = 1.0 + (avg - 1.2).max(0.0) * 0.4 * stau;
         Some(Leg::Car {
             pts: flatten(&core),
             dur: (len / CAR_SPEED) * cong * 1000.0,
@@ -678,6 +697,27 @@ mod tests {
             assert!(s.residents[&rid].trip.is_none());
             assert!(!s.queue.is_empty());
             let _ = HOUR;
+        }
+    }
+
+    mod shift_hours {
+        use crate::sim::testutil::{learn, sim};
+
+        #[test]
+        fn unions_shorten_the_shift_by_one_hour() {
+            let mut s = sim(61);
+            assert_eq!(s.shift_hours(), 8.0);
+            learn(&mut s, &["T1", "S1"]);
+            assert_eq!(s.shift_hours(), 7.0);
+        }
+
+        #[test]
+        fn shift_never_drops_below_four_hours() {
+            let mut s = sim(61);
+            s.research
+                .wirkung
+                .insert(crate::sim::tech::Ziel::Schichtdauer, -10.0);
+            assert_eq!(s.shift_hours(), 4.0);
         }
     }
 }
