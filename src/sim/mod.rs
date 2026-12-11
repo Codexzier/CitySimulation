@@ -21,6 +21,7 @@ pub mod state;
 pub mod stats;
 pub mod supply;
 pub mod tech;
+pub mod tempo;
 pub mod tram;
 pub mod transit;
 pub mod view;
@@ -78,6 +79,8 @@ pub struct Simulation {
     pub log: LogFn,
     pub cal: Calendar,
     pub cycle_ms: f64,
+    /// Stufe des Test-Tempos (1, 10, 50, 100), wird nicht gespeichert
+    pub tempo: u32,
     pub outbox: Vec<Event>,
     pub visible: BTreeMap<u32, AgentMsg>,
     pub(crate) queue: MinHeap<QItem>,
@@ -144,6 +147,7 @@ impl Simulation {
         Self {
             cal,
             cycle_ms,
+            tempo: 1,
             outbox: Vec::new(),
             visible: BTreeMap::new(),
             queue: MinHeap::new(),

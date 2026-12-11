@@ -245,3 +245,35 @@ async fn research_choice_needs_the_key_when_one_is_set() {
     .await;
     assert_eq!(res.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn test_tempo_can_be_read_and_switched() {
+    let app = app("tempo");
+    let v = json(call(&app, "/api/tempo", &[]).await).await;
+    assert_eq!(v["erlaubt"], true);
+    assert_eq!(v["faktor"], 1);
+    assert_eq!(v["stufen"], serde_json::json!([1, 10, 50, 100]));
+    let res = post(&app, "/api/tempo", r#"{"faktor":50}"#).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["faktor"], 50);
+    assert_eq!(v["rate"], 50.0);
+    let res = post(&app, "/api/tempo", r#"{"faktor":7}"#).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let res = post(&app, "/api/tempo", "schnell").await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(app.sim.lock().unwrap().tempo, 50);
+    let v = json(call(&app, "/api/status", &[]).await).await;
+    assert_eq!(v["testTempo"], 50);
+}
+
+#[tokio::test]
+async fn test_tempo_is_forbidden_when_switched_off() {
+    let app = app("tempo-aus");
+    app.sim.lock().unwrap().cfg.test_tempo = false;
+    let v = json(call(&app, "/api/tempo", &[]).await).await;
+    assert_eq!(v["erlaubt"], false);
+    let res = post(&app, "/api/tempo", r#"{"faktor":10}"#).await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert_eq!(app.sim.lock().unwrap().tempo, 1);
+}

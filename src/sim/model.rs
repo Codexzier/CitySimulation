@@ -555,6 +555,9 @@ pub enum Event {
     /// Die Stadt ist ausgestorben: Browser zeigen die Endauswertung
     #[serde(rename = "ende")]
     Ende {},
+    /// Test-Tempo umgestellt: Browser rechnen mit der neuen Rate weiter
+    #[serde(rename = "tempo")]
+    Tempo { tempo: crate::sim::tempo::TempoView },
     #[serde(rename = "hist")]
     Hist {
         #[serde(skip_serializing_if = "Option::is_none")]

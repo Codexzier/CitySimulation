@@ -62,6 +62,33 @@ export class UI {
     }
   }
 
+  // Test-Tempo x1/x10/x50/x100 (nur zum Testen; ausgeblendet mit TEST_TEMPO=aus)
+  setTempo(tempo) {
+    const box = $('tempo');
+    if (!tempo?.erlaubt) {
+      box.hidden = true;
+      return;
+    }
+    if (!box.dataset.stufen) {
+      for (const f of tempo.stufen) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'knopf';
+        b.dataset.faktor = String(f);
+        b.textContent = `x${f}`;
+        b.title = f === 1 ? 'Normales Tempo' : `Simulation ${f}-mal so schnell (nur zum Testen)`;
+        b.addEventListener('click', () => this.onTempo?.(f));
+        box.appendChild(b);
+      }
+      box.dataset.stufen = tempo.stufen.join(',');
+    }
+    box.hidden = false;
+    box.classList.toggle('schnell', tempo.faktor > 1);
+    for (const b of box.querySelectorAll('button')) {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.faktor) === tempo.faktor));
+    }
+  }
+
   setEmotes(assets) {
     this.emoteFrames = assets.emotes.frames;
     this.emoteSyms = null;
@@ -74,6 +101,7 @@ export class UI {
     this.history = init.history || { stunden: [], tage: [] };
     this.historyDays = init.cfg.historieTage;
     $('historieTitel').textContent = `Entwicklung der letzten ${init.cfg.historieTage} Tage`;
+    this.setTempo(init.cfg.tempo);
     this.updateStats(init.stats);
     this.renderHistory();
     for (const n of init.news || []) this.news(n.text, true);

@@ -74,7 +74,8 @@ impl Simulation {
             "name": self.cfg.stadt_name,
             "gegruendet": self.founded,
             "cfg": {
-                "zeitraffer": self.cfg.zeitraffer,
+                "zeitraffer": self.rate(),
+                "tempo": self.tempo_view(),
                 "cycleMs": self.cycle_ms,
                 "jahrMs": self.cfg.jahr_ms,
                 "dayMs": DAY,

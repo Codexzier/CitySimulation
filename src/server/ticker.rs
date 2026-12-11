@@ -122,7 +122,7 @@ impl Ticker {
     /// Ein Takt. `cpu_us`/`wall_us` sind die aktuellen Messwerte für den Leistungswächter.
     pub fn tick(&mut self, sim: &mut Simulation, now: i64, cpu_us: u64, wall_us: u64) -> TickOut {
         let mut out = TickOut::default();
-        let mut dt = (now - self.last_tick).clamp(0, MAX_GAP_MS) as f64 * sim.cfg.zeitraffer;
+        let mut dt = (now - self.last_tick).clamp(0, MAX_GAP_MS) as f64 * sim.rate();
         self.last_tick = now;
         // große Zeitsprünge in Teilschritten rechnen; ein Fehler darf den Takt nicht beenden
         let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -273,6 +273,23 @@ mod tests {
             let before = s.sim_ms;
             t.tick(&mut s, 3_600_000, 0, 0);
             assert!((s.sim_ms - before - 60_000.0).abs() < 1e-6);
+        }
+
+        #[test]
+        fn test_tempo_multiplies_the_elapsed_time() {
+            let mut s = sim(3);
+            s.cfg.zeitraffer = 2.0;
+            let mut t = Ticker::new(0, 0, 0);
+            let before = s.sim_ms;
+            t.tick(&mut s, 500, 0, 0);
+            assert!((s.sim_ms - before - 1_000.0).abs() < 1e-6, "x1: 500 ms · 2");
+            s.set_tempo(100).unwrap();
+            let before = s.sim_ms;
+            t.tick(&mut s, 1_000, 0, 0);
+            assert!(
+                (s.sim_ms - before - 100_000.0).abs() < 1e-6,
+                "x100: 500 ms · 2 · 100"
+            );
         }
 
         #[test]

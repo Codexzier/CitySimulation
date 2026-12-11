@@ -56,6 +56,20 @@ const ui = new UI({
 const research = new ResearchPanel({ onNews: (t) => ui.news(t) });
 const ending = new EndPanel();
 ui.onResearch = () => research.toggle(true);
+ui.onTempo = async (faktor) => {
+  try {
+    const res = await fetch('api/tempo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ faktor }),
+    });
+    const v = await res.json();
+    if (res.ok) applyTempo(v);
+    else ui.news(v.fehler || 'Das Tempo ließ sich nicht umstellen.');
+  } catch {
+    ui.news('Das Tempo ließ sich nicht umstellen.');
+  }
+};
 ui.onClose = () => {
   selection = null;
   rig.follow = null;
@@ -133,6 +147,17 @@ async function openInfo(typ, id, focus = false) {
 }
 
 // ------------------------------------------------------------------ Datenstrom
+// Neue Rate ab jetzt: die bisherige Zeit bleibt, nur das Tempo ändert sich
+function applyTempo(tempo) {
+  if (tempo.rate !== clock.rate) {
+    clock.simAt = simNow();
+    clock.perfAt = performance.now();
+    clock.rate = tempo.rate;
+    if (agents) agents.rate = tempo.rate;
+  }
+  ui.setTempo(tempo);
+}
+
 function sync(sim) {
   const err = sim - simNow();
   if (Math.abs(err) > 3000 * clock.rate) {
@@ -193,6 +218,7 @@ function onDelta(msg) {
       case 'hist': ui.addHistory(ev); break;
       case 'forschung': research.onEvent(ev.stand); break;
       case 'ende': ending.load(); break;
+      case 'tempo': applyTempo(ev.tempo); break;
       default: break;
     }
   }

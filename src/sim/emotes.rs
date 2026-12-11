@@ -18,7 +18,7 @@ pub enum Ctx {
 
 impl Simulation {
     pub(crate) fn show_emote(&mut self, rid: u32, k: &'static str, d: f64) {
-        let until = self.sim_ms + d * self.cfg.zeitraffer;
+        let until = self.sim_ms + d * self.rate();
         self.set_resident(rid, |r| {
             r.emo = Some(Emo {
                 k: k.to_string(),
@@ -124,7 +124,7 @@ impl Simulation {
 
     pub(crate) fn random_emotes(&mut self, dt_sim: f64) {
         // Raten in Echtzeit, damit auch im Zeitraffer nicht zu viele Blasen gleichzeitig erscheinen
-        let sec = dt_sim / 1000.0 / self.cfg.zeitraffer;
+        let sec = dt_sim / 1000.0 / self.rate();
         // Social Media: Gedankenblasen doppelt so oft
         let rate = 0.035 * (1.0 + self.effect(super::tech::Ziel::Emotes));
         self.emote_acc += self.visible.len() as f64 * sec * rate;

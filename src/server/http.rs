@@ -60,6 +60,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/forschung", get(forschung))
         .route("/api/endauswertung", get(endauswertung))
         .route("/api/forschung/wahl", post(forschung_wahl))
+        .route("/api/tempo", get(tempo).post(tempo_wahl))
         .route("/export/{name}", get(export_file))
         .fallback(fallback)
         .with_state(state)
@@ -188,6 +189,7 @@ async fn status(State(st): State<AppState>, headers: HeaderMap) -> Response<Body
             "cpuProzent": r2(sim.perf.cpu),
             "cpuLimitProzent": sim.cfg.cpu_limit_prozent,
             "zeitraffer": sim.cfg.zeitraffer,
+            "testTempo": sim.tempo,
             "laufzeitS": uptime,
         }))
     })
@@ -278,6 +280,53 @@ async fn forschung_wahl(
         sim.select_research(wahl.id.trim(), false)
             .map(|()| to_json(&sim.research_view()))
             .map_err(|e| (StatusCode::CONFLICT, e))
+    })
+    .await;
+    match result {
+        Some(Ok(b)) => send_json(&headers, StatusCode::OK, b),
+        Some(Err((code, text))) => fehler(code, text),
+        None => internal_error(),
+    }
+}
+
+/// Stand des Test-Tempos.
+async fn tempo(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    match with_sim(&st, |sim| to_json(&sim.tempo_view())).await {
+        Some(b) => send_json(&headers, StatusCode::OK, b),
+        None => internal_error(),
+    }
+}
+
+#[derive(Deserialize)]
+struct TempoWahl {
+    faktor: u32,
+}
+
+/// Stellt das Test-Tempo um: `{"faktor":50}` (1, 10, 50 oder 100).
+/// Mit `TEST_TEMPO=aus` antwortet der Server mit 403.
+async fn tempo_wahl(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response<Body> {
+    let fehler = |code: StatusCode, text: String| {
+        send_json(
+            &headers,
+            code,
+            to_json(&json!({ "ok": false, "fehler": text })),
+        )
+    };
+    let Ok(wahl) = serde_json::from_slice::<TempoWahl>(&body) else {
+        return fehler(
+            StatusCode::BAD_REQUEST,
+            "Erwartet JSON wie {\"faktor\":10}".into(),
+        );
+    };
+    let result = with_sim(&st, move |sim| {
+        let code = if sim.cfg.test_tempo {
+            StatusCode::BAD_REQUEST
+        } else {
+            StatusCode::FORBIDDEN
+        };
+        sim.set_tempo(wahl.faktor)
+            .map(|()| to_json(&sim.tempo_view()))
+            .map_err(|e| (code, e))
     })
     .await;
     match result {

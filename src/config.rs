@@ -39,6 +39,9 @@ pub struct Config {
 
     // Zeit (alle Angaben in echter Zeit, ZEITRAFFER beschleunigt alles gleichmäßig)
     pub zeitraffer: f64,
+    /// Schalter x1/x10/x50/x100 in der Ansicht, nur zum Testen (`TEST_TEMPO=an|aus`);
+    /// wird abgestellt, sobald mehrere Städte über die Einrichtungsseite laufen (B8).
+    pub test_tempo: bool,
     pub tag_nacht_wechsel_ms: f64,
     pub einwohner_pro_stunde: f64,
     /// Zuzug: aus (Standard, nur Geburten), selten (höchstens 1 je Tag) oder stuendlich
@@ -135,6 +138,14 @@ impl Config {
                 .map(|_| num("SEED", 1.0, 1.0, 2_147_483_648.0).round() as u32),
 
             zeitraffer: num("ZEITRAFFER", 1.0, 0.1, 100_000.0),
+            test_tempo: match text("TEST_TEMPO", "an").to_lowercase().as_str() {
+                "an" | "ja" | "1" | "true" => true,
+                "aus" | "nein" | "0" | "false" => false,
+                other => {
+                    eprintln!("[config] TEST_TEMPO=\"{other}\" unbekannt (an|aus), verwende an");
+                    true
+                }
+            },
             tag_nacht_wechsel_ms: num("TAG_NACHT_WECHSEL_STUNDEN", 3.0, 0.05, 24.0) * HOUR,
             einwohner_pro_stunde: num("EINWOHNER_PRO_STUNDE", 1.0, 0.0, 1000.0),
             zuzug_modus: match text("ZUZUG_MODUS", "aus").to_lowercase().as_str() {
@@ -277,6 +288,14 @@ mod tests {
             assert_eq!(c.forschung_auto_wahl_tage, 30);
             assert_eq!(c.forschung_punkte, 0.1);
             assert_eq!(c.forschung_schluessel.as_deref(), Some("geheim"));
+        }
+
+        #[test]
+        fn test_tempo_switch_is_on_unless_turned_off() {
+            assert!(cfg(&[]).test_tempo);
+            assert!(!cfg(&[("TEST_TEMPO", "Aus")]).test_tempo);
+            assert!(cfg(&[("TEST_TEMPO", "an")]).test_tempo);
+            assert!(cfg(&[("TEST_TEMPO", "vielleicht")]).test_tempo);
         }
 
         #[test]

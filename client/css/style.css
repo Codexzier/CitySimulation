@@ -197,7 +197,20 @@ ul.personen { list-style: none; padding: 0; margin: 0; }
 .knopf.leise { margin-top: 12px; }
 #followBtn { margin-top: 6px; }
 
-#steuerung { position: fixed; right: 12px; bottom: 34px; display: flex; gap: 8px; align-items: flex-end; z-index: 11; }
+#steuerung {
+  position: fixed; right: 12px; bottom: 34px; display: flex; flex-wrap: wrap; justify-content: flex-end;
+  gap: 8px; align-items: flex-end; z-index: 11; max-width: calc(100vw - 24px);
+}
+.tempo {
+  display: inline-flex; align-items: stretch; background: var(--surface-alpha);
+  border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+}
+.tempo[hidden] { display: none; }
+.tempo-titel { align-self: center; padding: 0 8px 0 10px; color: var(--muted); font-size: 12px; cursor: help; }
+.tempo .knopf { border: 0; border-left: 1px solid var(--border); border-radius: 0; background: transparent; font-variant-numeric: tabular-nums; }
+.tempo .knopf:hover { background: var(--surface-2); }
+.tempo .knopf[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+.tempo.schnell .tempo-titel { color: var(--warning); }
 .auswahl { display: inline-flex; gap: 6px; align-items: center; }
 .auswahl select { background: transparent; border: 0; cursor: pointer; }
 .auswahl select option { background: var(--surface); }
