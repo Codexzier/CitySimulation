@@ -44,12 +44,22 @@ export class UI {
       t.hidden = !t.hidden;
       $('tabelleBtn').textContent = t.hidden ? 'Als Tabelle zeigen' : 'Tabelle ausblenden';
     });
+    window.addEventListener('resize', () => this.measureHud());
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         this.closeInfo();
         this.toggleHistory(false);
       }
     });
+  }
+
+  // Höhe der Kopfleiste für die Lage der Fenster darunter
+  measureHud() {
+    const h = $('hud').offsetHeight;
+    if (h && h !== this.hudH) {
+      this.hudH = h;
+      document.documentElement.style.setProperty('--hud-h', `${h}px`);
+    }
   }
 
   setEmotes(assets) {
@@ -118,7 +128,7 @@ export class UI {
     const [h, m, hh] = s.bebauung.wohngebaeude;
     $('gebaeude').textContent = `${fmt1(s.bebauung.dichte)} Einw. je Wohnhaus`;
     $('gebaeudeArten').textContent = `${h} Häuser · ${m} MFH · ${hh} Hochh. · ${s.bebauung.industrie} Fabr.`;
-    $('gebaeudeArten').title = `${h} Einfamilienhäuser, ${m} Mehrfamilienhäuser, ${hh} Hochhäuser, ${s.bebauung.industrie} Fabriken, ${s.bebauung.versorgung ?? 0} Versorgungsgebäude`;
+    $('gebaeudeArten').title = `${h} Einfamilienhäuser, ${m} Mehrfamilienhäuser, ${hh} Hochhäuser, ${s.bebauung.industrie} Fabriken, ${s.bebauung.versorgung ?? 0} Versorgungsgebäude, ${s.bebauung.oeffentlich ?? 0} öffentliche Gebäude`;
     this.updateSupply(s.versorgung);
     this.updateClock(s.zeit);
     this.updateWeather(s.wetter);
@@ -133,6 +143,7 @@ export class UI {
       + `<span><i style="background:var(--series-3)"></i>Bahn ${fmt(s.verkehr.bahn)} %</span>`;
     $('verkehrSub').textContent = `${s.verkehr.linien} Straßenbahnlinie${s.verkehr.linien === 1 ? '' : 'n'} · ${fmt(s.verkehr.autosAktiv)} Autos gerade unterwegs`;
     $('serverCpu').textContent = `${fmt1(s.leistung.cpu)} % (Grenze ${fmt(s.leistung.limit)} %)`;
+    this.measureHud();
   }
 
   updateSupply(v) {
@@ -288,11 +299,13 @@ export class UI {
         html += row('Aufgabe', info.funktion ? escapeHtml(info.funktion) : null);
         html += row('Arbeiter', `${fmt(info.arbeiter)} von ${fmt(info.jobs)} Stellen`);
         html += row('Gerade anwesend', fmt(info.anwesend));
+        html += row('Im Homeoffice', info.homeoffice ? fmt(info.homeoffice) : null);
         html += row('Emission', info.emission === null || info.emission === undefined ? null : `${fmt(info.emission)} kg/h`);
       }
       html += row('Ø Glück', info.glueck !== null ? `${fmt(info.glueck)} % (${glueckText(info.glueck)})` : null);
       html += row('Luftqualität', `${fmt(info.luft)}/100 (${airStatus(info.luft).text})`);
       html += '</dl>';
+      if (info.schluessel === 'forschungszentrum') html += '<button id="forschungOeffnen" class="knopf primaer">Forschungsweg wählen</button>';
       if (info.personen?.length) html += `<h3>${info.art === 'Wohngebäude' ? 'Bewohner' : 'Belegschaft'}</h3><ul class="personen">${info.personen.map((p) => this.personRow(p)).join('')}</ul>`;
     } else if (info.typ === 'fahrzeug') {
       html += `<h2>${escapeHtml(info.titel)}</h2><p class="untertitel">${escapeHtml(info.linie)} · Zug ${info.fahrzeug} von ${info.fahrzeuge}</p><dl>`;
@@ -310,6 +323,7 @@ export class UI {
     $('info').hidden = false;
     box.querySelectorAll('button.person').forEach((b) => b.addEventListener('click', () => this.cb.onInfoPerson(Number(b.dataset.id))));
     $('followBtn')?.addEventListener('click', () => this.cb.onFollow(info.id));
+    $('forschungOeffnen')?.addEventListener('click', () => this.onResearch?.());
   }
 
   closeInfo() {

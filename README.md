@@ -124,12 +124,15 @@ kann beides dorthin legen:
   Klick auf eine **Person** oder ein **Auto**: Name, Alter, Beruf, Arbeitgeber, Wohnort,
   Glückszustand, aktueller Gedanke, Arbeitsweg – mit „Folgen“-Knopf.
   Klick auf eine **Bahn**: Linie, Fahrgäste. Klick auf einen **Bahnsteig**: Linien, Wartende.
+  Klick auf das **Forschungszentrum** oder die Kachel „Forschung“: Fenster
+  „Forschungsweg wählen“.
 
 **Infoleiste oben**
 - Anzahl Einwohner, bei der Arbeit, zuhause, unterwegs
 - Luftqualität (Index 0–100 mit Ampel-Symbol) und Emission (kg CO₂/h, Tagessumme)
 - Versorgung: Nahrungsvorrat in Tagen, Auslastung von Strom und Wasser, Mangel und
   liegen gebliebener Müll (Tooltip: Tagesbilanzen von gestern)
+- Forschung: Fortschritt der laufenden Forschung (Klick öffnet den Technologiebaum)
 - Gesellschaft: Altersstruktur, Zufriedenheit, Bebauungsdichte
 - Verlauf: Klick öffnet die Entwicklung der letzten 300 Tage (Einwohner, Zufriedenheit,
   Luftqualität, Emission, Strombedarf, Nahrungsvorrat, Verkehrsmittel; auch als Tabelle)
@@ -170,6 +173,27 @@ kann beides dorthin legen:
 - Jeden Tag entsteht eine Bilanz je Gut (Erzeugung − Verbrauch), sichtbar im Tooltip, im
   Verlauf und im Export. Fehlende Versorgungsgebäude baut die Stadt selbst (noch ohne
   Kosten, bis es eine Währung gibt).
+
+**Forschung (Technologiebaum)**
+- 8 Zweige mit 83 Stufen: Technik, Soziales, Medizin, Kunst, Versorgung (Landwirtschaft
+  und Infrastruktur), Umwelt, Sicherheit, Verkehr. 48 Stufen brauchen zusätzlich Stufen
+  anderer Zweige (Querverknüpfung), Technik 10 braucht 5 Medizinstufen, Kunst 11 je
+  5 Stufen in jedem Zweig.
+- Das Forschungszentrum (genau eines) hat Stellen für 2 % der Einwohner, mindestens 10.
+  Höchstens 20 arbeiten vor Ort, der Rest im Homeoffice. Jeder Angestellte bringt 1 Punkt
+  am Tag; Stufe n kostet n × 100 Punkte, mit Querverknüpfung 20 % mehr.
+- Es läuft immer nur eine Forschung. Ohne Wahl gehen die Punkte in einen Vorrat, nach
+  3 Tagen wählt die Stadt die günstigste Stufe. Beim Wechsel gehen keine Punkte verloren.
+- Wirkungen addieren sich: mehr oder weniger Fabrikstellen, weniger Emission, größere
+  Hochhäuser, Glück, Schichtlänge, Stau, Bahntempo, Einwohner je Bauer, Lager,
+  Kraftwerksleistung, Stromverbrauch, Müll, Dürre und mehr. Was erst mit späteren
+  Bausteinen wirkt (Wirtschaft, Katastrophen, Gesetze), steht im Fenster als Hinweis.
+- Freigeschaltete Gebäude baut die Stadt einmal: Krankenhaus, Klärwerk,
+  Recyclingzentrum, Luftreinigungsturm, Gericht, Feuerwache, Reservekraftwerk, Theater,
+  Museum, Stadion (große Gebäude auf 2 oder 4 Grundstücken).
+- `GET /api/forschung` liefert den Baum mit Stand je Stufe, `POST /api/forschung/wahl`
+  mit `{"id":"T1"}` wählt die nächste Forschung (mit `FORSCHUNG_SCHLUESSEL` zusätzlich
+  `"schluessel"`).
 
 **Verkehr**
 - Wer höchstens 4 Häuserblocks von der Arbeit entfernt wohnt, geht zu Fuß.
@@ -239,6 +263,11 @@ etwa 6–7 Wochen bei rund 950 Einwohnern ein. Mit `ZEITRAFFER` läuft alles gle
 | `MAX_TRAM_LINIEN` | `6` | höchstens so viele Straßenbahnlinien |
 | `EXPORT_ZEIT` | `00:05` | Uhrzeit für den täglichen Export |
 | `GEBAEUDE_MODELLE` | `kenney` | `quader` zeigt alle Gebäude als Quader aus dem Gebäudekatalog (Übergang ohne Kenney-Modelle) |
+| `FORSCHUNG_PUNKTE_PRO_ANGESTELLTEM` | `1` | Forschungspunkte je Angestelltem und Tag (0,1–10) |
+| `FORSCHUNG_GRUNDKOSTEN` | `100` | Stufe n kostet n × Grundkosten (10–10000) |
+| `FORSCHUNG_QUER_AUFSCHLAG_PROZENT` | `20` | Aufschlag für Stufen mit Querverknüpfung |
+| `FORSCHUNG_AUTO_WAHL_TAGE` | `3` | ohne Wahl nimmt die Stadt nach so vielen Tagen die günstigste Stufe (0 = nie) |
+| `FORSCHUNG_SCHLUESSEL` | leer | gesetzt: Forschung lässt sich nur mit diesem Schlüssel wählen |
 | `SEED` | zufällig | feste Zufallszahl für eine reproduzierbare Karte und reproduzierbares Wetter |
 | `PORT` | `8080` | Port des Webservers |
 | `DATEN_VERZEICHNIS` | `./data` | Spielstand und Export |
@@ -327,6 +356,8 @@ src/sim/paths.rs             Wegsuche für Fußgänger und Autos
 src/sim/calendar.rs          Tag, Jahr (80 Tage), Jahreszeit
 src/sim/catalog.rs           Gebäudekatalog: Schlüssel, Quader, Baukosten, Funktion
 src/sim/supply.rs            Versorgung: Nahrung, Lager, Wasser, Abwasser, Strom, Müll
+src/sim/tech.rs              Technologiebaum: 83 Stufen, Querverknüpfungen, Kosten, Wirkungen
+src/sim/research.rs          Forschungszentrum, Forschungspunkte, Auswahl, freigeschaltete Gebäude
 src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
 src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser
 client/                      Browser-Ansicht (three.js): Stadt, Figuren, Bahnen, Licht, Wetter, Oberfläche

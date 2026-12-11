@@ -8,6 +8,7 @@ import { Environment } from './environment.js';
 import { CameraRig } from './camera.js';
 import { PerfGovernor } from './perf.js';
 import { UI } from './ui.js';
+import { ResearchPanel } from './research.js';
 
 const canvas = document.getElementById('szene');
 const probe = new PerfGovernor({});
@@ -51,6 +52,8 @@ const ui = new UI({
   },
   onQuality: (v) => perf.setManual(v === 'auto' ? 'auto' : Number(v)),
 });
+const research = new ResearchPanel({ onNews: (t) => ui.news(t) });
+ui.onResearch = () => research.toggle(true);
 ui.onClose = () => {
   selection = null;
   rig.follow = null;
@@ -156,6 +159,8 @@ function onInit(init) {
   if (!agents) agents = new AgentView(scene, assets, init);
   agents.reset(init);
   ui.setInit(init);
+  research.updateSummary(init.stats.forschung);
+  if (research.open) research.load();
   env.air = init.stats.luft.index;
   rig.setBounds(init.world.size);
   if (first) rig.overview(init.world.size, camera.aspect);
@@ -183,6 +188,7 @@ function onDelta(msg) {
         break;
       case 'news': ui.news(ev.text); break;
       case 'hist': ui.addHistory(ev); break;
+      case 'forschung': research.onEvent(ev.stand); break;
       default: break;
     }
   }
@@ -197,6 +203,7 @@ function connect() {
     if (!initData) return;
     sync(msg.sim);
     ui.updateStats(msg.stats);
+    research.updateSummary(msg.stats.forschung);
     env.air = msg.stats.luft.index;
   });
   es.addEventListener('w', (e) => {

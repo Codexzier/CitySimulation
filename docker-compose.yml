@@ -48,3 +48,10 @@ services:
 
       # --- Gebäude: "kenney" = Kenney-Modelle, wo es eins gibt; "quader" = nur Quader aus dem Katalog
       GEBAEUDE_MODELLE: "kenney"
+
+      # --- Forschung (Technologiebaum)
+      FORSCHUNG_PUNKTE_PRO_ANGESTELLTEM: "1"   # Forschungspunkte je Angestelltem und Tag
+      FORSCHUNG_GRUNDKOSTEN: "100"             # Stufe n kostet n × Grundkosten
+      FORSCHUNG_QUER_AUFSCHLAG_PROZENT: "20"   # Aufschlag bei Querverknüpfung
+      FORSCHUNG_AUTO_WAHL_TAGE: "3"            # ohne Wahl wählt die Stadt nach so vielen Tagen (0 = nie)
+      FORSCHUNG_SCHLUESSEL: ""                 # gesetzt: Wahl im Browser/API nur mit diesem Schlüssel

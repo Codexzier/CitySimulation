@@ -250,12 +250,17 @@ export class CityView {
       if (prev.name === name && prev.b.l === b.l) return;
       this.group(prev.name)?.remove(b.id);
     }
-    const plot = this.plots[b.p];
+    const first = this.plots[b.p];
     const model = this.assets.get(name);
-    if (!plot || !model) return;
-    const entry = { b, name, plot, model, scale: 1 };
+    if (!first || !model) return;
+    // Große Gebäude (Krankenhaus, Stadion) stehen auf mehreren Grundstücken: Mitte nehmen
+    const plots = [first, ...(b.px || []).map((i) => this.plots[i]).filter(Boolean)];
+    const plot = plots.length > 1
+      ? { x: plots.reduce((a, p) => a + p.x, 0) / plots.length, z: plots.reduce((a, p) => a + p.z, 0) / plots.length }
+      : first;
+    const entry = { b, name, plot, plots, model, scale: 1 };
     this.buildings.set(b.id, entry);
-    plot.building = b;
+    for (const p of plots) p.building = b;
     const g = this.group(name, { castShadow: true, receiveShadow: true });
     if (!g) return;
     if (animate) {
@@ -272,7 +277,7 @@ export class CityView {
     const e = this.buildings.get(id);
     if (!e) return;
     this.group(e.name)?.remove(id);
-    e.plot.building = null;
+    for (const p of e.plots) p.building = null;
     this.buildings.delete(id);
     this.anims.delete(id);
     if (e.b.k === 'i') this.updateFactoryTops();

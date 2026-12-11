@@ -67,6 +67,13 @@
       </div>
     </div>
 
+    <button id="forschungBtn" class="gruppe forschung" aria-expanded="false" aria-controls="forschungPanel" title="Forschungsweg wählen">
+      <span class="label">Forschung</span>
+      <span id="forschungWert" class="wert">–</span>
+      <span class="meter"><span id="forschungMeter"></span></span>
+      <span id="forschungSub" class="sub"></span>
+    </button>
+
     <div class="gruppe gesellschaft" aria-label="Gesellschaft">
       <div class="kachel">
         <span class="label">Altersstruktur (Tage)</span>
@@ -116,6 +123,16 @@
     <div id="historieTabelle" class="tabelle" hidden></div>
   </section>
 
+  <section id="forschungPanel" class="panel" hidden aria-labelledby="forschungTitel">
+    <div class="panelkopf">
+      <h2 id="forschungTitel">Forschungsweg wählen</h2>
+      <button id="forschungClose" class="schliessen" aria-label="Schließen">✕</button>
+    </div>
+    <p id="forschungStand" class="stand"></p>
+    <div id="forschungBaum" class="baum"></div>
+    <div id="forschungDetail" class="detail" aria-live="polite"></div>
+  </section>
+
   <aside id="info" class="panel" hidden aria-live="polite">
     <button id="infoClose" class="schliessen" aria-label="Schließen">✕</button>
     <div id="infoInhalt"></div>
@@ -142,6 +159,7 @@
         Linke Maustaste ziehen: verschieben<br>
         Rechte Maustaste / Shift + ziehen: drehen<br>
         Klick auf Haus, Fabrik, Person, Auto oder Bahn: Infos<br>
+        Kachel „Forschung“ oder Klick aufs Forschungszentrum: Forschungsweg wählen<br>
         Tasten: Pfeile/WASD, Q/E drehen, +/− Zoom, Esc schließen
       </div>
     </details>

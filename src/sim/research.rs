@@ -480,6 +480,7 @@ impl Simulation {
             "stand": self.research_summary(),
             "zweige": zweige,
             "schluessel": self.cfg.forschung_schluessel.is_some(),
+            "autoWahlTage": self.cfg.forschung_auto_wahl_tage,
         })
     }
 }

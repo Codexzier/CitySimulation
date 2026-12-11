@@ -158,7 +158,7 @@ impl Ziel {
                 Some("Katastrophen, Gesetze, Politik (B7)")
             }
             Nachtschicht | Bahnsteig | Langsam | Backstein | Verderb | Hitzetage => {
-                Some("späteren Ausbau")
+                Some("einem späteren Ausbau")
             }
             _ => None,
         }
