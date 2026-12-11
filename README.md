@@ -21,24 +21,11 @@ Mehrfamilienhäusern, Hochhäusern, Industrie, Ringbahn und Straßenbahnen.
 Voraussetzung: Raspberry Pi OS Lite (32 oder 64 Bit) mit Docker und dem Compose-Plugin
 (`curl -fsSL https://get.docker.com | sh`).
 
-1. Swap vergrößern, weil das Rust-Programm beim ersten Start auf dem Pi übersetzt wird
-   (1 GB RAM reichen dafür knapp nicht). Erst prüfen, welche Art von Swap läuft:
-   ```bash
-   cat /proc/swaps
-   ```
-   - Steht dort `/dev/zram0` (aktuelles Raspberry Pi OS): Datei
-     `/etc/rpi/swap.conf.d/80-swapfile.conf` anlegen mit
-     ```
-     [Main]
-     Mechanism=swapfile
+SD-Karte: mindestens 16 GB, besser 32 GB. Eine Markenkarte der Klasse A1 oder A2 ist
+deutlich schneller beim Bauen und hält das häufige Schreiben besser aus.
 
-     [File]
-     FixedSizeMiB=2048
-     ```
-     und neu starten (`sudo reboot`).
-   - Steht dort `/var/swap` (ältere Version): in `/etc/dphys-swapfile`
-     `CONF_SWAPSIZE=2048` setzen, dann
-     `sudo dphys-swapfile swapoff && sudo dphys-swapfile setup && sudo dphys-swapfile swapon`.
+1. Swap vergrößern, weil das Rust-Programm beim ersten Start auf dem Pi übersetzt wird
+   (1 GB RAM reichen dafür nicht). Siehe [Swap einrichten](#swap-einrichten).
 2. Projekt holen und starten:
    ```bash
    git clone https://github.com/Codexzier/CitySimulation.git
@@ -71,6 +58,56 @@ Der Spielstand liegt in `./data/stadt.json.gz` und wird alle 5 Minuten sowie bei
 Stoppen (`docker compose down`) gespeichert. Nach einem Neustart läuft die Stadt dort
 weiter, wo sie aufgehört hat.
 Ein Spielstand der Node-Fassung (`FirstSimulation`) wird unverändert übernommen.
+
+### Swap einrichten
+
+Aktuelles Raspberry Pi OS nutzt bereits zram (`/dev/zram0`, etwa 900 MB komprimierter
+Swap im Arbeitsspeicher). Das reicht für den Bau nicht. Zusätzlich kommt eine Swap-Datei
+mit 2 GB auf die SD-Karte:
+
+1. Datei anlegen:
+   ```bash
+   sudo fallocate -l 2G /swapfile
+   ```
+   Falls `fallocate` einen Fehler meldet, stattdessen:
+   ```bash
+   sudo dd if=/dev/zero of=/swapfile bs=1M count=2048
+   ```
+2. Rechte setzen, damit nur root die Datei lesen kann:
+   ```bash
+   sudo chmod 600 /swapfile
+   ```
+3. Als Swap formatieren:
+   ```bash
+   sudo mkswap /swapfile
+   ```
+4. Einschalten:
+   ```bash
+   sudo swapon --priority 10 /swapfile
+   ```
+5. Nach einem Neustart automatisch einschalten:
+   ```bash
+   echo '/swapfile none swap sw,pri=10 0 0' | sudo tee -a /etc/fstab
+   ```
+6. Prüfen:
+   ```bash
+   cat /proc/swaps
+   ```
+   Dort stehen jetzt `/dev/zram0` und `/swapfile`. zram hat die Priorität 100 und wird
+   zuerst genutzt; die Datei springt erst ein, wenn zram voll ist.
+
+Älteres Raspberry Pi OS ohne zram (in `/proc/swaps` steht `/var/swap`): in
+`/etc/dphys-swapfile` `CONF_SWAPSIZE=2048` setzen, dann
+`sudo dphys-swapfile swapoff && sudo dphys-swapfile setup && sudo dphys-swapfile swapon`.
+
+**Optional: Ein USB-Stick entlastet die SD-Karte.** Swap und Docker-Daten schreiben viel.
+Wer einen USB-Stick dauerhaft einhängt (z. B. unter `/mnt/usb`, Eintrag in `/etc/fstab`),
+kann beides dorthin legen:
+
+- Swap-Datei: die Schritte oben mit `/mnt/usb/swapfile` statt `/swapfile` ausführen.
+- Docker-Daten: in `/etc/docker/daemon.json` `{ "data-root": "/mnt/usb/docker" }`
+  eintragen und Docker neu starten (`sudo systemctl restart docker`). Vorhandene Images
+  müssen danach neu gebaut oder geladen werden.
 
 ## Was die Simulation macht
 
