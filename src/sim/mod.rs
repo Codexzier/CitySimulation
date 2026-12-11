@@ -17,6 +17,7 @@ pub mod routine;
 pub mod state;
 pub mod stats;
 pub mod supply;
+pub mod tech;
 pub mod tram;
 pub mod transit;
 pub mod view;
