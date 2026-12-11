@@ -38,6 +38,9 @@ pub enum BuildingKind {
     Industrie,
     /// Bauernhof, Lager, Stadtwerke und weitere Versorgungsbauten (ab M2)
     Versorgung,
+    /// Forschungszentrum, Krankenhaus, Kultur und Sicherheit (ab M3)
+    #[serde(rename = "oeffentlich")]
+    Oeffentlich,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,6 +226,9 @@ pub struct Building {
     pub branche: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// weitere Grundstücke großer Gebäude (Krankenhaus 2, Stadion 4)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -236,6 +242,9 @@ pub struct ClientBuilding {
     pub m: String,
     #[serde(serialize_with = "ser_num")]
     pub r: f64,
+    /// weitere Grundstücke; der Browser stellt das Gebäude in die Mitte
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub px: Vec<usize>,
 }
 
 /// Sichtbare Figur im Browser: Weg (Gehen/Auto) oder Stehen (Warten/Park).
@@ -421,6 +430,11 @@ pub enum Event {
     },
     #[serde(rename = "news")]
     News { text: String },
+    /// Forschung gewählt oder abgeschlossen; trägt den neuen Stand
+    #[serde(rename = "forschung")]
+    Forschung {
+        stand: crate::sim::research::ResearchSummary,
+    },
     #[serde(rename = "hist")]
     Hist {
         #[serde(skip_serializing_if = "Option::is_none")]

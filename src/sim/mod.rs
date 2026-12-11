@@ -13,6 +13,7 @@ pub mod model;
 pub mod names;
 pub mod paths;
 pub mod population;
+pub mod research;
 pub mod routine;
 pub mod state;
 pub mod stats;
@@ -88,6 +89,8 @@ pub struct Simulation {
     pub news: Vec<News>,
     /// Versorgung mit Nahrung, Wasser, Strom; Müll (Baustein B3)
     pub supply: supply::Supply,
+    /// Forschungsstand (Baustein B4)
+    pub research: research::Research,
 
     pub seed: u32,
     pub rng: Rng,
@@ -149,6 +152,7 @@ impl Simulation {
             },
             news: Vec::new(),
             supply: supply::Supply::default(),
+            research: research::Research::default(),
             seed: 0,
             rng,
             blocks: cfg.stadt_bloecke,
@@ -243,6 +247,8 @@ impl Simulation {
         }
         self.supply = supply::Supply::default();
         self.plan_supply();
+        self.research = research::Research::default();
+        self.plan_research();
         for _ in 0..self.cfg.start_einwohner {
             let age = self.rng.range(0.0, 0.5) * self.cfg.lebensdauer_min_ms;
             self.spawn_resident(age);

@@ -3,6 +3,7 @@
 use super::calendar::ClockInfo;
 use super::environment::AirQuality;
 use super::model::*;
+use super::research::ResearchSummary;
 use super::supply::SupplyStats;
 use super::weather::Weather;
 use super::Simulation;
@@ -25,6 +26,7 @@ pub struct Bebauung {
     pub wohngebaeude: [usize; 3],
     pub industrie: usize,
     pub versorgung: usize,
+    pub oeffentlich: usize,
     #[serde(serialize_with = "ser_num")]
     pub dichte: f64,
 }
@@ -82,6 +84,7 @@ pub struct Stats {
     pub zeit: ClockInfo,
     pub wetter: Weather,
     pub versorgung: SupplyStats,
+    pub forschung: ResearchSummary,
 }
 
 impl Simulation {
@@ -107,7 +110,8 @@ impl Simulation {
             alter[a.min(4)] += 1;
         }
         let mut lv = [0usize; 3];
-        let (mut industrie, mut versorgung, mut kapazitaet, mut jobs) = (0, 0, 0, 0);
+        let (mut industrie, mut versorgung, mut oeffentlich, mut kapazitaet, mut jobs) =
+            (0, 0, 0, 0, 0);
         for b in self.buildings.values() {
             match b.kind {
                 BuildingKind::Wohnen => {
@@ -120,6 +124,10 @@ impl Simulation {
                 }
                 BuildingKind::Versorgung => {
                     versorgung += 1;
+                    jobs += b.jobs;
+                }
+                BuildingKind::Oeffentlich => {
+                    oeffentlich += 1;
                     jobs += b.jobs;
                 }
             }
@@ -160,6 +168,7 @@ impl Simulation {
                 wohngebaeude: lv,
                 industrie,
                 versorgung,
+                oeffentlich,
                 dichte: if wohn_bloecke > 0 {
                     r1(pop as f64 / wohn_bloecke as f64)
                 } else {
@@ -187,6 +196,7 @@ impl Simulation {
             zeit: self.cal.clock_info(self.sim_ms),
             wetter: self.weather.aktuell.clone(),
             versorgung: self.supply_stats(),
+            forschung: self.research_summary(),
         }
     }
 }

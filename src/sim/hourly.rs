@@ -130,6 +130,7 @@ impl Simulation {
     pub(crate) fn on_hour(&mut self, t: f64) {
         self.update_weather();
         self.supply_hour(t);
+        self.plan_research();
         let st = self.compute_stats();
         let v = &st.versorgung;
         let sample = HourSample {
@@ -167,6 +168,7 @@ impl Simulation {
         let trips = (acc.fuss + acc.auto + acc.bahn).max(1.0);
         let lv = st.bebauung.wohngebaeude;
         let supply = self.close_supply_day();
+        self.research_day();
         let day = DaySample {
             tag: round(t / DAY) as i64,
             datum: self.clock.now().format("%Y-%m-%d").to_string(),

@@ -28,7 +28,8 @@ impl Simulation {
         let t = at.unwrap_or(self.sim_ms).max(self.sim_ms);
         let h = self.cal.hod(t);
         let ci = self.cal.cycle_index(t);
-        let working = r.job.is_some() && self.phase(r) != Phase::Rente;
+        // Angestellte im Homeoffice bleiben zu Hause wie Rentner
+        let working = r.job.is_some() && self.phase(r) != Phase::Rente && !self.homeoffice(r);
         let bad = self.weather.aktuell.typ.is_bad();
         let leisure_chance =
             (if bad { 0.15 } else { 0.4 }) * (if self.perf.gedrosselt { 0.3 } else { 1.0 });

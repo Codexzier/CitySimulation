@@ -11,7 +11,7 @@ use crate::util::r2;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path as UrlPath, Query, Request, State};
 use axum::http::{header, HeaderMap, Method, Response, StatusCode};
-use axum::routing::{any, get};
+use axum::routing::{any, get, post};
 use axum::Router;
 use flate2::write::GzEncoder;
 use flate2::Compression;
@@ -57,6 +57,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/status", any(status))
         .route("/api/statistik", any(statistik))
         .route("/api/export", any(export))
+        .route("/api/forschung", get(forschung))
+        .route("/api/forschung/wahl", post(forschung_wahl))
         .route("/export/{name}", get(export_file))
         .fallback(fallback)
         .with_state(state)
@@ -211,6 +213,67 @@ async fn statistik(State(st): State<AppState>, headers: HeaderMap) -> Response<B
     .await;
     match body {
         Some(b) => send_json(&headers, StatusCode::OK, b),
+        None => internal_error(),
+    }
+}
+
+/// Technologiebaum mit Stand je Stufe.
+async fn forschung(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    match with_sim(&st, |sim| to_json(&sim.research_view())).await {
+        Some(b) => send_json(&headers, StatusCode::OK, b),
+        None => internal_error(),
+    }
+}
+
+#[derive(Deserialize)]
+struct Wahl {
+    id: String,
+    #[serde(default)]
+    schluessel: Option<String>,
+}
+
+/// Wählt die nächste Forschung: `{"id":"T1"}`, mit `FORSCHUNG_SCHLUESSEL` zusätzlich
+/// `"schluessel"` (oder Kopfzeile `X-Forschung-Schluessel`).
+async fn forschung_wahl(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response<Body> {
+    let fehler = |code: StatusCode, text: String| {
+        send_json(
+            &headers,
+            code,
+            to_json(&json!({ "ok": false, "fehler": text })),
+        )
+    };
+    let Ok(wahl) = serde_json::from_slice::<Wahl>(&body) else {
+        return fehler(
+            StatusCode::BAD_REQUEST,
+            "Erwartet JSON wie {\"id\":\"T1\"}".into(),
+        );
+    };
+    let header_key = headers
+        .get("x-forschung-schluessel")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let result = with_sim(&st, move |sim| {
+        if let Some(want) = &sim.cfg.forschung_schluessel {
+            let given = wahl.schluessel.or(header_key);
+            if given.as_deref() != Some(want.as_str()) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    "Forschungsschlüssel fehlt oder ist falsch".to_string(),
+                ));
+            }
+        }
+        sim.select_research(wahl.id.trim(), false)
+            .map(|()| to_json(&sim.research_view()))
+            .map_err(|e| (StatusCode::CONFLICT, e))
+    })
+    .await;
+    match result {
+        Some(Ok(b)) => send_json(&headers, StatusCode::OK, b),
+        Some(Err((code, text))) => fehler(code, text),
         None => internal_error(),
     }
 }

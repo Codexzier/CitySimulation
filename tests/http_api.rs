@@ -167,3 +167,67 @@ async fn events_start_with_retry_init_and_weather_then_follow_hub() {
     drop(body);
     assert_eq!(a.hub.clients(), 0);
 }
+
+async fn post(app: &TestApp, path: &str, body: &str) -> axum::http::Response<Body> {
+    let req = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    app.router.clone().oneshot(req).await.unwrap()
+}
+
+#[tokio::test]
+async fn research_tree_lists_all_stages_with_state() {
+    let app = app("forschung");
+    let v = json(call(&app, "/api/forschung", &[]).await).await;
+    let zweige = v["zweige"].as_array().unwrap();
+    assert_eq!(zweige.len(), 8);
+    let total: usize = zweige
+        .iter()
+        .map(|z| z["stufen"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(total, 83);
+    let t1 = &zweige[0]["stufen"][0];
+    assert_eq!(t1["id"], "T1");
+    assert_eq!(t1["status"], "waehlbar");
+    assert_eq!(t1["kosten"], 100.0);
+    assert_eq!(v["stand"]["gesamt"], 83);
+    assert_eq!(v["schluessel"], false);
+}
+
+#[tokio::test]
+async fn research_choice_is_checked_and_applied() {
+    let app = app("forschung-wahl");
+    let res = post(&app, "/api/forschung/wahl", r#"{"id":"T11"}"#).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    assert!(json(res).await["fehler"]
+        .as_str()
+        .unwrap()
+        .contains("gesperrt"));
+    let res = post(&app, "/api/forschung/wahl", "kein json").await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let res = post(&app, "/api/forschung/wahl", r#"{"id":"M1"}"#).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(json(res).await["stand"]["id"], "M1");
+    assert_eq!(
+        app.sim.lock().unwrap().research.aktiv.as_deref(),
+        Some("M1")
+    );
+}
+
+#[tokio::test]
+async fn research_choice_needs_the_key_when_one_is_set() {
+    let app = app("forschung-key");
+    app.sim.lock().unwrap().cfg.forschung_schluessel = Some("geheim".into());
+    let res = post(&app, "/api/forschung/wahl", r#"{"id":"T1"}"#).await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = post(
+        &app,
+        "/api/forschung/wahl",
+        r#"{"id":"T1","schluessel":"geheim"}"#,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+}

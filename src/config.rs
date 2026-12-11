@@ -46,6 +46,15 @@ pub struct Config {
     /// `true` = Kenney-Modelle zeigen, wo es eins gibt; `false` = nur Quader aus dem Katalog
     /// (`GEBAEUDE_MODELLE=quader`, Übergang laut Gebäude-Doc).
     pub kenney_modelle: bool,
+
+    // Forschung (Umsetzungsplan Technologiebaum)
+    pub forschung_punkte: f64,
+    pub forschung_grundkosten: f64,
+    pub forschung_aufschlag_prozent: f64,
+    /// Tage ohne Wahl, bis die Stadt selbst wählt (0 = nie)
+    pub forschung_auto_wahl_tage: u32,
+    /// Ist er gesetzt, braucht die Wahl über die API diesen Schlüssel.
+    pub forschung_schluessel: Option<String>,
 }
 
 impl Default for Config {
@@ -87,6 +96,7 @@ impl Config {
         let min_ms = num("LEBENSDAUER_MIN_TAGE", 30.0, 0.1, 10_000.0) * DAY;
         let max_ms = num("LEBENSDAUER_MAX_TAGE", 50.0, 0.1, 10_000.0) * DAY;
         let benutzer = text("LAUFZEIT_BENUTZER", "");
+        let schluessel = text("FORSCHUNG_SCHLUESSEL", "");
         Self {
             port: num("PORT", 8080.0, 1.0, 65535.0) as u16,
             stadt_name: text("STADT_NAME", "Neustadt"),
@@ -133,6 +143,13 @@ impl Config {
                     true
                 }
             },
+
+            forschung_punkte: num("FORSCHUNG_PUNKTE_PRO_ANGESTELLTEM", 1.0, 0.1, 10.0),
+            forschung_grundkosten: num("FORSCHUNG_GRUNDKOSTEN", 100.0, 10.0, 10_000.0),
+            forschung_aufschlag_prozent: num("FORSCHUNG_QUER_AUFSCHLAG_PROZENT", 20.0, 0.0, 100.0),
+            forschung_auto_wahl_tage: num("FORSCHUNG_AUTO_WAHL_TAGE", 3.0, 0.0, 30.0).round()
+                as u32,
+            forschung_schluessel: (!schluessel.is_empty()).then_some(schluessel),
         }
     }
 }
@@ -203,6 +220,24 @@ mod tests {
                 ("LEBENSDAUER_MAX_TAGE", "10"),
             ]);
             assert_eq!(c.lebensdauer_max_ms, c.lebensdauer_min_ms);
+        }
+
+        #[test]
+        fn research_settings_have_plan_defaults_and_limits() {
+            let c = cfg(&[]);
+            assert_eq!(c.forschung_punkte, 1.0);
+            assert_eq!(c.forschung_grundkosten, 100.0);
+            assert_eq!(c.forschung_aufschlag_prozent, 20.0);
+            assert_eq!(c.forschung_auto_wahl_tage, 3);
+            assert_eq!(c.forschung_schluessel, None);
+            let c = cfg(&[
+                ("FORSCHUNG_AUTO_WAHL_TAGE", "99"),
+                ("FORSCHUNG_PUNKTE_PRO_ANGESTELLTEM", "0"),
+                ("FORSCHUNG_SCHLUESSEL", " geheim "),
+            ]);
+            assert_eq!(c.forschung_auto_wahl_tage, 30);
+            assert_eq!(c.forschung_punkte, 0.1);
+            assert_eq!(c.forschung_schluessel.as_deref(), Some("geheim"));
         }
 
         #[test]

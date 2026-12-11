@@ -93,12 +93,12 @@ impl Simulation {
                     0.3
                 }
             }
-            Some(bid) => {
-                5.0 + buildings
-                    .get(&bid)
-                    .map(|bd| bd.bewohner.len() as f64 * 0.25 + bd.arbeiter.len() as f64 * 0.15)
-                    .unwrap_or(0.0)
-            }
+            Some(bid) => match buildings.get(&bid) {
+                // Sondergebäude (Forschungszentrum, Krankenhaus …) nur im Notfall abreißen
+                Some(bd) if bd.kind == BuildingKind::Oeffentlich => 60.0,
+                Some(bd) => 5.0 + bd.bewohner.len() as f64 * 0.25 + bd.arbeiter.len() as f64 * 0.15,
+                None => 5.0,
+            },
         };
         let Some(tiles) = Transit::plan_tram_path(&self.world, a, b, cost) else {
             return;
@@ -248,6 +248,7 @@ impl Simulation {
         let bewohner = std::mem::take(&mut b.bewohner);
         let arbeiter = b.arbeiter.clone();
         let plot = b.plot;
+        let extra = std::mem::take(&mut b.extra);
         let now = self.sim_ms;
         let mut displaced = Vec::new();
         for rid in bewohner {
@@ -267,6 +268,9 @@ impl Simulation {
             }
         }
         self.world.plots[plot].building_id = None;
+        for p in extra {
+            self.world.plots[p].building_id = None;
+        }
         self.buildings.remove(&bid);
         self.emit(Event::Demolish { id: bid });
         displaced

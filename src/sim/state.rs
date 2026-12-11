@@ -1,12 +1,14 @@
 //! Spielstand: Speichern und Laden im bisherigen Format (Version 3, JSON).
 //!
 //! Spielstände der Node-Fassung laden unverändert. Neu sind die optionalen Felder
-//! `wetter` (Zustand des Zufallswetters) und `versorgung` (Lager, Müll, Bilanzen);
-//! ältere Stände starten mit frischem Wetter und gefülltem Lager. Gebäude speichern
+//! `wetter` (Zustand des Zufallswetters), `versorgung` (Lager, Müll, Bilanzen) und
+//! `forschung` (erforschte Stufen, Punkte); ältere Stände starten mit frischem
+//! Wetter, gefülltem Lager und ohne Forschung. Gebäude speichern
 //! Katalogschlüssel und Variante statt Modellpfad (siehe `catalog::migrate`).
 
 use super::model::*;
 use super::paths::PathFinder;
+use super::research::Research;
 use super::supply::Supply;
 use super::transit::{SavedTransit, Transit};
 use super::weather::WeatherModel;
@@ -52,6 +54,9 @@ pub struct SavedState {
     /// Versorgung (ab M2); ältere Stände starten mit gefülltem Lager
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub versorgung: Option<Supply>,
+    /// Forschung (ab M3); ältere Stände starten ohne erforschte Stufen
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forschung: Option<Research>,
 }
 
 fn matrix_ok(m: &[Vec<f64>]) -> bool {
@@ -99,6 +104,7 @@ impl Simulation {
             news: self.news.iter().rev().take(20).rev().cloned().collect(),
             wetter: Some(self.weather.clone()),
             versorgung: Some(self.supply.clone()),
+            forschung: Some(self.research.clone()),
         }
     }
 
@@ -142,6 +148,13 @@ impl Simulation {
                 return Err(format!("Gebäude {} mit Stufe {}", b.id, b.level));
             }
             plot.building_id = Some(b.id);
+            for p in &b.extra {
+                self.world
+                    .plots
+                    .get_mut(*p)
+                    .ok_or(format!("Grundstück {p} fehlt"))?
+                    .building_id = Some(b.id);
+            }
             self.buildings.insert(b.id, b);
         }
         self.cells = self.world.size.div_ceil(5);
@@ -174,6 +187,8 @@ impl Simulation {
         }
         self.weather_changed = true;
         self.supply = s.versorgung.unwrap_or_default();
+        self.research = s.forschung.unwrap_or_default();
+        self.research.sanitize();
         self.residents.clear();
         self.visible.clear();
         self.queue.clear();
@@ -206,7 +221,8 @@ impl Simulation {
             };
             let job = r.job.filter(|j| self.buildings.contains_key(j));
             let into = (((h - r.start) % 24.0) + 24.0) % 24.0;
-            let working = job.is_some() && self.phase(r) != Phase::Rente && into < 8.0;
+            let working =
+                job.is_some() && self.phase(r) != Phase::Rente && !self.homeoffice(r) && into < 8.0;
             if let (true, Some(job)) = (working, job) {
                 if let Some(b) = self.buildings.get_mut(&job) {
                     b.anwesend += 1;

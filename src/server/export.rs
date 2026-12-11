@@ -90,24 +90,27 @@ pub fn build_svg(sim: &Simulation) -> String {
     }
     // Gebäude
     for b in sim.buildings.values() {
-        let p = &w.plots[b.plot];
-        let (color, size) = match b.kind {
-            BuildingKind::Wohnen => {
-                let i = (b.level.clamp(1, 3) - 1) as usize;
-                (["#7cc47a", "#5b9bd5", "#2f5f9e"][i], [1.2, 1.35, 1.5][i])
-            }
-            BuildingKind::Industrie => ("#9a8f7e", 1.6),
-            BuildingKind::Versorgung => (
-                crate::sim::catalog::get(&b.key).map_or("#c9b458", |t| t.farbe),
-                1.5,
-            ),
-        };
-        let _ = writeln!(
+        // große Gebäude: je Grundstück ein Feld
+        for pid in std::iter::once(&b.plot).chain(&b.extra) {
+            let p = &w.plots[*pid];
+            let (color, size) = match b.kind {
+                BuildingKind::Wohnen => {
+                    let i = (b.level.clamp(1, 3) - 1) as usize;
+                    (["#7cc47a", "#5b9bd5", "#2f5f9e"][i], [1.2, 1.35, 1.5][i])
+                }
+                BuildingKind::Industrie => ("#9a8f7e", 1.6),
+                BuildingKind::Versorgung | BuildingKind::Oeffentlich => (
+                    crate::sim::catalog::get(&b.key).map_or("#c9b458", |t| t.farbe),
+                    1.5,
+                ),
+            };
+            let _ = writeln!(
             out,
             "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{size}\" height=\"{size}\" rx=\"0.15\" fill=\"{color}\"/>",
             p.x + h - size / 2.0,
             p.z + h - size / 2.0
         );
+        }
     }
     // Gleise und Haltestellen
     for line in &sim.transit.lines {

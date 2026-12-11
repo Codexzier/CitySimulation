@@ -157,6 +157,39 @@ pub fn berufe(branche: &str) -> &'static [(&'static str, &'static str)] {
             ),
             ("Müllwerker", "Müllwerkerin"),
         ],
+        "Forschung" => &[
+            ("Forscher", "Forscherin"),
+            ("Laborant", "Laborantin"),
+            ("Verwaltungsangestellter", "Verwaltungsangestellte"),
+            ("Hausmeister", "Hausmeisterin"),
+            ("Projektmanager", "Projektmanagerin"),
+        ],
+        "Gesundheit" => &[
+            ("Arzt", "Ärztin"),
+            ("Pfleger", "Pflegerin"),
+            (
+                "Medizinischer Fachangestellter",
+                "Medizinische Fachangestellte",
+            ),
+        ],
+        "Justiz" => &[
+            ("Richter", "Richterin"),
+            ("Justizfachangestellter", "Justizfachangestellte"),
+        ],
+        "Feuerwehr" => &[
+            ("Feuerwehrmann", "Feuerwehrfrau"),
+            ("Notfallsanitäter", "Notfallsanitäterin"),
+        ],
+        "Kultur" => &[
+            ("Schauspieler", "Schauspielerin"),
+            ("Kurator", "Kuratorin"),
+            ("Bühnentechniker", "Bühnentechnikerin"),
+        ],
+        "Sport" => &[("Platzwart", "Platzwartin"), ("Trainer", "Trainerin")],
+        "Umwelt" => &[
+            ("Umwelttechniker", "Umwelttechnikerin"),
+            ("Recyclingfachkraft", "Recyclingfachkraft"),
+        ],
         "Logistik" => &[
             ("Lagerist", "Lageristin"),
             ("Staplerfahrer", "Staplerfahrerin"),

@@ -351,6 +351,7 @@ impl Simulation {
             umgebaut: None,
             branche: None,
             name: None,
+            extra: Vec::new(),
         };
         self.add_building(b);
         id
@@ -360,6 +361,9 @@ impl Simulation {
     pub(crate) fn add_building(&mut self, b: Building) {
         let (id, plot) = (b.id, b.plot);
         self.world.plots[plot].building_id = Some(id);
+        for p in &b.extra {
+            self.world.plots[*p].building_id = Some(id);
+        }
         self.buildings.insert(id, b);
         self.world.version += 1;
         if self.world.update_roads() {

@@ -92,6 +92,7 @@ impl Simulation {
             umgebaut: None,
             branche: Some(branche.to_string()),
             name: Some(name),
+            extra: Vec::new(),
         };
         self.add_building(b);
         Some(id)

@@ -42,6 +42,7 @@ impl Simulation {
                 BuildingKind::Wohnen => "w",
                 BuildingKind::Industrie => "i",
                 BuildingKind::Versorgung => "v",
+                BuildingKind::Oeffentlich => "o",
             },
             key: b.key.clone(),
             p: b.plot,
@@ -52,6 +53,7 @@ impl Simulation {
                 String::new()
             },
             r: r2(p.rot),
+            px: b.extra.clone(),
         })
     }
 
@@ -240,6 +242,7 @@ impl Simulation {
             let typ = catalog::get(&b.key);
             let art = match b.kind {
                 BuildingKind::Versorgung => "Versorgung".to_string(),
+                BuildingKind::Oeffentlich => typ.map_or("Öffentlich", |t| t.art.name()).to_string(),
                 _ if b.key == supply::POWER_PLANT => "Kraftwerk".to_string(),
                 _ => format!("Industrie ({branche})"),
             };
@@ -248,9 +251,18 @@ impl Simulation {
             } else {
                 Value::Null
             };
+            let homeoffice = if b.key == super::research::ZENTRUM {
+                json!(b
+                    .arbeiter
+                    .len()
+                    .saturating_sub(super::research::VOR_ORT_MAX))
+            } else {
+                Value::Null
+            };
             json!({
                 "titel": b.name,
                 "art": art,
+                "homeoffice": homeoffice,
                 "branche": branche,
                 "schluessel": b.key,
                 "funktion": typ.map(|t| t.funktion),

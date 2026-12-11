@@ -21,6 +21,19 @@ pub enum Art {
     Sicherheit,
 }
 
+impl Art {
+    pub fn name(self) -> &'static str {
+        match self {
+            Art::Wohnen => "Wohnen",
+            Art::Industrie => "Industrie",
+            Art::Versorgung => "Versorgung",
+            Art::Oeffentlich => "Öffentlich",
+            Art::Kultur => "Kultur",
+            Art::Sicherheit => "Sicherheit",
+        }
+    }
+}
+
 /// Ein Gebäudetyp.
 #[derive(Debug, Clone, Serialize)]
 pub struct BuildingType {
@@ -197,7 +210,7 @@ impl BuildingType {
             Art::Wohnen => Some(BuildingKind::Wohnen),
             Art::Industrie => Some(BuildingKind::Industrie),
             Art::Versorgung => Some(BuildingKind::Versorgung),
-            _ => None,
+            Art::Oeffentlich | Art::Kultur | Art::Sicherheit => Some(BuildingKind::Oeffentlich),
         }
     }
 }
@@ -210,7 +223,7 @@ pub fn migrate(b: &mut Building) -> Result<(), String> {
         let key = match b.kind {
             BuildingKind::Wohnen => housing_key(b.level),
             BuildingKind::Industrie => factory_key(b.branche.as_deref().unwrap_or("")),
-            BuildingKind::Versorgung => {
+            BuildingKind::Versorgung | BuildingKind::Oeffentlich => {
                 return Err(format!("Gebäude {} ohne Gebäudeschlüssel", b.id))
             }
         };
@@ -230,6 +243,12 @@ pub fn migrate(b: &mut Building) -> Result<(), String> {
         return Err(format!(
             "Gebäude {}: Schlüssel {} passt nicht zur Art {:?}",
             b.id, b.key, b.kind
+        ));
+    }
+    if b.extra.len() + 1 != usize::from(typ.grundstuecke.max(1)) {
+        return Err(format!(
+            "Gebäude {}: {} braucht {} Grundstücke",
+            b.id, b.key, typ.grundstuecke
         ));
     }
     Ok(())
@@ -372,6 +391,7 @@ mod tests {
                 umgebaut: None,
                 branche: None,
                 name: None,
+                extra: Vec::new(),
             }
         }
 
