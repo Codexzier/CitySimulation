@@ -1,0 +1,195 @@
+//! Alle Einstellungen kommen aus Umgebungsvariablen (siehe docker-compose.yml).
+
+use std::path::PathBuf;
+
+pub const HOUR: f64 = 3_600_000.0;
+pub const DAY: f64 = 24.0 * HOUR;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub port: u16,
+    pub stadt_name: String,
+    pub daten_verzeichnis: PathBuf,
+    /// Ordner mit `client/` (Webseite) und `build/` (Modelle, three.js).
+    pub web_verzeichnis: PathBuf,
+    pub laufzeit_benutzer: Option<String>,
+
+    // Leistung: Anteil der gesamten CPU des Rechners.
+    pub cpu_limit_prozent: f64,
+    pub client_limit_prozent: f64,
+    pub client_max_fps: f64,
+    pub cpu_kerne: usize,
+    pub max_einwohner: f64,
+
+    // Stadt
+    pub stadt_bloecke: usize,
+    pub start_einwohner: usize,
+    pub seed: Option<u32>,
+
+    // Zeit (alle Angaben in echter Zeit, ZEITRAFFER beschleunigt alles gleichmäßig)
+    pub zeitraffer: f64,
+    pub tag_nacht_wechsel_ms: f64,
+    pub einwohner_pro_stunde: f64,
+    pub lebensdauer_min_ms: f64,
+    pub lebensdauer_max_ms: f64,
+    pub jahr_ms: f64,
+    pub historie_tage: usize,
+
+    // Verkehr
+    pub zu_fuss_bloecke: f64,
+    pub tram_schwelle: f64,
+    pub max_tram_linien: usize,
+
+    // Export für die GitHub-Seite
+    pub export_zeit: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self::from_lookup(|_| None)
+    }
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Liest die Einstellungen über eine Nachschlagefunktion (für Tests ersetzbar).
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
+        let num = |name: &str, def: f64, min: f64, max: f64| -> f64 {
+            match get(name) {
+                None => def,
+                Some(raw) if raw.trim().is_empty() => def,
+                Some(raw) => match raw.trim().replace(',', ".").parse::<f64>() {
+                    Ok(v) if v.is_finite() => v.clamp(min, max),
+                    _ => {
+                        eprintln!("[config] {name}=\"{raw}\" ist keine Zahl, verwende {def}");
+                        def
+                    }
+                },
+            }
+        };
+        let text = |name: &str, def: &str| -> String {
+            match get(name) {
+                Some(raw) if !raw.trim().is_empty() => raw.trim().to_string(),
+                _ => def.to_string(),
+            }
+        };
+        let cpu_limit = num("CPU_LIMIT_PROZENT", 30.0, 5.0, 100.0);
+        let cpu_kerne = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1);
+        let min_ms = num("LEBENSDAUER_MIN_TAGE", 30.0, 0.1, 10_000.0) * DAY;
+        let max_ms = num("LEBENSDAUER_MAX_TAGE", 50.0, 0.1, 10_000.0) * DAY;
+        let benutzer = text("LAUFZEIT_BENUTZER", "");
+        Self {
+            port: num("PORT", 8080.0, 1.0, 65535.0) as u16,
+            stadt_name: text("STADT_NAME", "Neustadt"),
+            daten_verzeichnis: absolute(text("DATEN_VERZEICHNIS", "./data")),
+            web_verzeichnis: absolute(text("WEB_VERZEICHNIS", ".")),
+            laufzeit_benutzer: if benutzer.is_empty() {
+                None
+            } else {
+                Some(benutzer)
+            },
+
+            cpu_limit_prozent: cpu_limit,
+            client_limit_prozent: num("CLIENT_LIMIT_PROZENT", cpu_limit, 5.0, 100.0),
+            client_max_fps: num("CLIENT_MAX_FPS", 30.0, 5.0, 60.0),
+            cpu_kerne,
+            max_einwohner: num("MAX_EINWOHNER", 5000.0, 20.0, 100_000.0),
+
+            stadt_bloecke: num("STADT_BLOECKE", 10.0, 6.0, 16.0).round() as usize,
+            start_einwohner: num("START_EINWOHNER", 8.0, 0.0, 200.0).round() as usize,
+            seed: get("SEED")
+                .filter(|s| !s.trim().is_empty())
+                .map(|_| num("SEED", 1.0, 1.0, 2_147_483_648.0).round() as u32),
+
+            zeitraffer: num("ZEITRAFFER", 1.0, 0.1, 100_000.0),
+            tag_nacht_wechsel_ms: num("TAG_NACHT_WECHSEL_STUNDEN", 3.0, 0.05, 24.0) * HOUR,
+            einwohner_pro_stunde: num("EINWOHNER_PRO_STUNDE", 1.0, 0.0, 1000.0),
+            lebensdauer_min_ms: min_ms,
+            lebensdauer_max_ms: max_ms.max(min_ms),
+            // Ein Jahr hat 80 Tage, jede Jahreszeit 20 Tage (Spezifikation Versorgung, Rückfrage Jahreslänge).
+            jahr_ms: num("JAHR_TAGE", 80.0, 0.1, 3650.0) * DAY,
+            historie_tage: num("HISTORIE_TAGE", 300.0, 7.0, 3650.0).round() as usize,
+
+            zu_fuss_bloecke: num("ZU_FUSS_BLOECKE", 4.0, 0.0, 50.0),
+            tram_schwelle: num("TRAM_SCHWELLE", 30.0, 1.0, 10_000.0).round(),
+            max_tram_linien: num("MAX_TRAM_LINIEN", 6.0, 0.0, 12.0).round() as usize,
+
+            export_zeit: text("EXPORT_ZEIT", "00:05"),
+        }
+    }
+}
+
+fn absolute(p: String) -> PathBuf {
+    let path = PathBuf::from(p);
+    if path.is_absolute() {
+        path
+    } else {
+        std::env::current_dir()
+            .map(|d| d.join(&path))
+            .unwrap_or(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn cfg(pairs: &[(&str, &str)]) -> Config {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        Config::from_lookup(move |k| map.get(k).cloned())
+    }
+
+    mod from_lookup {
+        use super::*;
+
+        #[test]
+        fn defaults_match_previous_server_except_year() {
+            let c = cfg(&[]);
+            assert_eq!(c.port, 8080);
+            assert_eq!(c.stadt_name, "Neustadt");
+            assert_eq!(c.start_einwohner, 8);
+            assert_eq!(c.stadt_bloecke, 10);
+            assert_eq!(c.max_einwohner, 5000.0);
+            assert_eq!(c.jahr_ms, 80.0 * DAY);
+            assert_eq!(c.lebensdauer_min_ms, 30.0 * DAY);
+            assert_eq!(c.seed, None);
+        }
+
+        #[test]
+        fn values_are_clamped_and_accept_decimal_comma() {
+            let c = cfg(&[
+                ("STADT_BLOECKE", "40"),
+                ("ZEITRAFFER", "2,5"),
+                ("CPU_LIMIT_PROZENT", "1"),
+            ]);
+            assert_eq!(c.stadt_bloecke, 16);
+            assert_eq!(c.zeitraffer, 2.5);
+            assert_eq!(c.cpu_limit_prozent, 5.0);
+        }
+
+        #[test]
+        fn invalid_number_falls_back_to_default() {
+            let c = cfg(&[("PORT", "abc"), ("SEED", "42")]);
+            assert_eq!(c.port, 8080);
+            assert_eq!(c.seed, Some(42));
+        }
+
+        #[test]
+        fn lifespan_max_is_never_below_min() {
+            let c = cfg(&[
+                ("LEBENSDAUER_MIN_TAGE", "40"),
+                ("LEBENSDAUER_MAX_TAGE", "10"),
+            ]);
+            assert_eq!(c.lebensdauer_max_ms, c.lebensdauer_min_ms);
+        }
+    }
+}

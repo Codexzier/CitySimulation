@@ -1,0 +1,169 @@
+//! Abfragen und Live-Datenstrom des Rust-Servers (gleiche Pfade wie die Node-Fassung).
+
+use axum::body::{to_bytes, Body};
+use axum::http::{header, Request, StatusCode};
+use citysimulation::config::Config;
+use citysimulation::server::http::{router, AppState};
+use citysimulation::server::hub::Hub;
+use citysimulation::server::web::StaticFiles;
+use citysimulation::sim::{FixedClock, Simulation};
+use futures_util::StreamExt;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tower::ServiceExt;
+
+struct TestApp {
+    router: axum::Router,
+    sim: Arc<Mutex<Simulation>>,
+    hub: Hub,
+    data_dir: PathBuf,
+}
+
+fn app(name: &str) -> TestApp {
+    let cfg = Config {
+        seed: Some(42),
+        stadt_name: "Teststadt".into(),
+        ..Config::default()
+    };
+    let clock = FixedClock(chrono::DateTime::from_timestamp(1_765_368_000, 0).unwrap());
+    let mut sim = Simulation::new(cfg, Box::new(clock), Box::new(|_| {}));
+    sim.init(None);
+    let data_dir = std::env::temp_dir().join(format!("citysim-api-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data_dir);
+    let hub = Hub::new(16);
+    let sim = Arc::new(Mutex::new(sim));
+    let router = router(AppState::new(
+        StaticFiles::new(&PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+        sim.clone(),
+        hub.clone(),
+        data_dir.clone(),
+    ));
+    TestApp {
+        router,
+        sim,
+        hub,
+        data_dir,
+    }
+}
+
+async fn call(app: &TestApp, path: &str, headers: &[(&str, &str)]) -> axum::http::Response<Body> {
+    let mut req = Request::builder().uri(path);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    app.router
+        .clone()
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+}
+
+async fn json(res: axum::http::Response<Body>) -> Value {
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
+#[tokio::test]
+async fn status_reports_city_and_clients() {
+    let a = app("status");
+    let res = call(&a, "/api/status", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
+    let v = json(res).await;
+    assert_eq!(v["stadt"], "Teststadt");
+    assert_eq!(v["einwohner"], 8);
+    assert_eq!(v["tag"], 1);
+    assert_eq!(v["clients"], 0);
+    assert!(v["laufzeitS"].is_u64());
+}
+
+#[tokio::test]
+async fn info_finds_building_and_answers_404_for_unknown() {
+    let a = app("info");
+    let res = call(&a, "/api/info?typ=gebaeude&id=1", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert!(v.is_object());
+    let res = call(&a, "/api/info?typ=person&id=99999", &[]).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json(res).await["fehler"], "nicht gefunden");
+    let res = call(&a, "/api/info", &[]).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn statistik_is_gzipped_when_large_and_accepted() {
+    let a = app("statistik");
+    let res = call(&a, "/api/statistik", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["stats"]["einwohner"], 8);
+    assert!(v["historie"]["stunden"].is_array());
+    // nach einem Tag ist der Verlauf > 2 KB: mit gzip-Angebot komprimiert
+    {
+        let mut s = a.sim.lock().unwrap();
+        for _ in 0..5000 {
+            if s.history.stunden.len() >= 24 {
+                break;
+            }
+            s.step(30_000.0);
+        }
+        assert!(s.history.stunden.len() >= 24);
+    }
+    let res = call(
+        &a,
+        "/api/statistik",
+        &[("accept-encoding", "gzip, deflate")],
+    )
+    .await;
+    assert_eq!(res.headers()[header::CONTENT_ENCODING], "gzip");
+}
+
+#[tokio::test]
+async fn export_writes_files_that_can_be_downloaded() {
+    let a = app("export");
+    let res = call(&a, "/api/export", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["files"].as_array().unwrap().len(), 4);
+    assert!(a.data_dir.join("export/stadt_karte.svg").exists());
+    let res = call(&a, "/export/stadt_aktuell.json", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers()[header::CONTENT_TYPE],
+        "application/json; charset=utf-8"
+    );
+    assert_eq!(json(res).await["stadt"], "Teststadt");
+    let res = call(&a, "/export/gibt-es-nicht.json", &[]).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn events_start_with_retry_init_and_weather_then_follow_hub() {
+    let a = app("events");
+    let res = call(&a, "/events", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers()[header::CONTENT_TYPE],
+        "text/event-stream; charset=utf-8"
+    );
+    assert_eq!(a.hub.clients(), 1);
+    let mut body = res.into_body().into_data_stream();
+    let retry = body.next().await.unwrap().unwrap();
+    assert_eq!(&retry[..], b"retry: 3000\n\n");
+    let init = String::from_utf8(body.next().await.unwrap().unwrap().to_vec()).unwrap();
+    assert!(init.starts_with("event: init\ndata: {"));
+    let data: Value =
+        serde_json::from_str(init.trim_start_matches("event: init\ndata: ").trim()).unwrap();
+    assert_eq!(data["name"], "Teststadt");
+    assert!(data["world"]["size"].as_u64().unwrap() > 0);
+    let w = String::from_utf8(body.next().await.unwrap().unwrap().to_vec()).unwrap();
+    assert!(w.starts_with("event: w\ndata: {"));
+    assert!(w.contains("\"quelle\":\"zufall\""));
+    a.hub.send(axum::body::Bytes::from_static(b": ping\n\n"));
+    assert_eq!(&body.next().await.unwrap().unwrap()[..], b": ping\n\n");
+    drop(body);
+    assert_eq!(a.hub.clients(), 0);
+}

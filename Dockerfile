@@ -1,9 +1,12 @@
-# Stadtsimulation für den Raspberry Pi 4 (linux/arm64) – läuft aber auch auf x86-64.
-# Basis-Image (bei Bedarf z. B. --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-alpine)
+# Stadtsimulation für den Raspberry Pi 3 (1 GB RAM) – läuft aber auch auf Pi 4/5 und x86-64.
+# Simulation und Webserver sind ein einzelnes Rust-Programm; die Webseite (client/)
+# und die Modelle bleiben unverändert.
 ARG NODE_IMAGE=node:22-alpine
+ARG RUST_IMAGE=rust:1-slim-bookworm
+ARG RUNTIME_IMAGE=debian:bookworm-slim
 
 # Stufe 1: Modelle aus den Kenney-ZIPs auspacken und three.js bereitstellen
-FROM ${NODE_IMAGE} AS build
+FROM ${NODE_IMAGE} AS assets
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
@@ -11,23 +14,35 @@ COPY Assets ./Assets
 COPY scripts/prepare-assets.mjs ./scripts/prepare-assets.mjs
 RUN node scripts/prepare-assets.mjs
 
-# Stufe 2: schlankes Laufzeit-Image (Server ohne weitere Abhängigkeiten)
-FROM ${NODE_IMAGE}
-# Zeitzonen kommen aus der ICU-Bibliothek von Node.js (TZ=Europe/Berlin genügt).
-# Der Server startet als root, macht /data beschreibbar und läuft dann als „node“.
-ENV NODE_ENV=production \
-    PORT=8080 \
-    DATEN_VERZEICHNIS=/data \
-    LAUFZEIT_BENUTZER=node
+# Stufe 2: Rust-Programm bauen (erst die Abhängigkeiten, damit sie im Cache bleiben)
+FROM ${RUST_IMAGE} AS rust
 WORKDIR /app
-COPY --from=build /app/build ./build
-COPY package.json ./
-COPY server ./server
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
+ && cargo build --release --locked && rm -rf src
+COPY src ./src
+RUN touch src/main.rs src/lib.rs && cargo build --release --locked
+
+# Stufe 3: schlankes Laufzeit-Image
+FROM ${RUNTIME_IMAGE}
+# tzdata für TZ=Europe/Berlin (Exportzeit in lokaler Uhrzeit)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tzdata \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --no-create-home --shell /usr/sbin/nologin stadt
+# Der Server startet als root, macht /data beschreibbar und läuft dann als „stadt“.
+ENV PORT=8080 \
+    DATEN_VERZEICHNIS=/data \
+    WEB_VERZEICHNIS=/app \
+    LAUFZEIT_BENUTZER=stadt
+WORKDIR /app
+COPY --from=assets /app/build ./build
 COPY client ./client
-RUN mkdir -p /data && chown node:node /data
+COPY --from=rust /app/target/release/citysimulation /usr/local/bin/citysimulation
+RUN mkdir -p /data && chown stadt:stadt /data
 VOLUME ["/data"]
 EXPOSE 8080
 HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
-  CMD wget -qO- "http://127.0.0.1:${PORT}/api/status" > /dev/null || exit 1
+  CMD ["citysimulation", "--healthcheck"]
 STOPSIGNAL SIGTERM
-CMD ["node", "--max-old-space-size=256", "server/index.js"]
+CMD ["citysimulation"]

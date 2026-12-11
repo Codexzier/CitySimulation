@@ -83,9 +83,9 @@ export class UI {
   updateWeather(w) {
     if (!w) return;
     const icon = { klar: '☀', heiter: '🌤', bewoelkt: '⛅', bedeckt: '☁', nebel: '🌫', niesel: '🌦', regen: '🌧', schnee: '🌨', gewitter: '⛈' }[w.typ] || '☁';
-    const src = w.quelle === 'open-meteo' ? '' : ' (simuliert)';
-    $('wetter').innerHTML = `<span aria-hidden="true">${icon}</span> ${fmt1(w.temp)} °C · ${escapeHtml(w.text)} · ${escapeHtml((w.ort || '').split(',')[0])}${src}`;
-    $('wetter').title = `Wetter am eigenen Ort${src ? ' – Open-Meteo nicht erreichbar, Wetter wird simuliert' : ' (Open-Meteo)'}\n`
+    const trocken = w.trockenzeit ? ' · Trockenzeit' : '';
+    $('wetter').innerHTML = `<span aria-hidden="true">${icon}</span> ${fmt1(w.temp)} °C · ${escapeHtml(w.text)}${trocken}`;
+    $('wetter').title = `Zufallswetter${w.jahreszeit ? ` im ${w.jahreszeit}` : ''}\n`
       + `Wind ${fmt(w.wind)} km/h · Bewölkung ${fmt(w.wolken)} % · Niederschlag ${fmt1(w.niederschlag)} mm`;
   }
 

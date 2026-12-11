@@ -1,0 +1,459 @@
+//! Datentypen der Simulation: Einwohner, Gebäude, Wege und Ereignisse an den Browser.
+
+use crate::sim::paths::TilePath;
+use crate::util::{ser_num, ser_num_opt, ser_nums};
+use serde::{Deserialize, Serialize};
+
+pub const CAP: [usize; 4] = [0, 4, 10, 20]; // Bewohner je Stufe: Haus, Mehrfamilienhaus, Hochhaus
+pub const LEVEL_NAME: [&str; 4] = ["", "Einfamilienhaus", "Mehrfamilienhaus", "Hochhaus"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ort {
+    Home,
+    Work,
+    Freizeit,
+    Unterwegs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Schicht {
+    Tag,
+    Nacht,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TravelMode {
+    Fuss,
+    Auto,
+    Bahn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BuildingKind {
+    Wohnen,
+    Industrie,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Azubi,
+    Arbeit,
+    Rente,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Emo {
+    pub k: String,
+    pub until: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceKind {
+    Gebaeude,
+    Station,
+    Park,
+    Bummel,
+}
+
+#[derive(Debug, Clone)]
+pub struct Place {
+    pub kind: PlaceKind,
+    /// Gebäude- oder Stations-ID
+    pub id: u32,
+    pub x: f64,
+    pub z: f64,
+    pub tile: Option<usize>,
+    pub door: (f64, f64),
+    pub besuch: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum Leg {
+    Walk {
+        pts: Vec<f64>,
+        dur: f64,
+        len: f64,
+    },
+    Car {
+        pts: Vec<f64>,
+        dur: f64,
+        tiles: TilePath,
+        stau: bool,
+        len: f64,
+    },
+    Wait {
+        line: u32,
+        i: usize,
+        j: usize,
+        x: f64,
+        z: f64,
+        rot: f64,
+    },
+    Ride {
+        line: u32,
+        i: usize,
+        j: usize,
+    },
+    Idle {
+        x: f64,
+        z: f64,
+        dur: f64,
+        rot: f64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Work,
+    Home,
+    Leisure,
+}
+
+#[derive(Debug, Clone)]
+pub struct Trip {
+    pub purpose: Purpose,
+    pub legs: Vec<Leg>,
+    /// aktueller Abschnitt, -1 vor dem ersten
+    pub i: isize,
+    pub to: Place,
+    pub start: f64,
+    pub mode: TravelMode,
+    pub work_end: f64,
+    pub stau: bool,
+    pub veh: usize,
+    pub dep: f64,
+}
+
+impl Trip {
+    pub fn leg(&self) -> Option<&Leg> {
+        if self.i < 0 {
+            None
+        } else {
+            self.legs.get(self.i as usize)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Work,
+    Home,
+    Leisure,
+    Leg,
+    Plan,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct QItem {
+    pub rid: u32,
+    pub seq: u64,
+    pub a: Action,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Resident {
+    pub id: u32,
+    pub vn: String,
+    pub nn: String,
+    pub w: bool,
+    pub m: u32,
+    pub car: u32,
+    pub geb: f64,
+    pub tod: f64,
+    pub home: Option<u32>,
+    pub job: Option<u32>,
+    pub beruf: Option<String>,
+    pub glueck: f64,
+    pub partner: Option<u32>,
+    pub ort: Ort,
+    pub schicht: Schicht,
+    pub start: f64,
+    pub eco: f64,
+    pub auto: bool,
+    pub modus: Option<TravelMode>,
+    pub pendel: f64,
+    pub stau: f64,
+    pub umzug: f64,
+    pub trauer: f64,
+    pub freizeit: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ausfluege: Option<u32>,
+    pub emo: Option<Emo>,
+    #[serde(skip)]
+    pub seq: u64,
+    #[serde(skip)]
+    pub trip: Option<Trip>,
+    #[serde(skip)]
+    pub place: Option<Place>,
+    #[serde(skip)]
+    pub at_work: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Building {
+    pub id: u32,
+    pub kind: BuildingKind,
+    pub plot: usize,
+    pub d: usize,
+    pub level: u8,
+    pub model: String,
+    pub bewohner: Vec<u32>,
+    pub arbeiter: Vec<u32>,
+    pub jobs: u32,
+    pub anwesend: u32,
+    pub gebaut: f64,
+    pub adresse: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub umgebaut: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branche: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClientBuilding {
+    pub id: u32,
+    pub k: &'static str,
+    pub p: usize,
+    pub l: u8,
+    pub m: String,
+    #[serde(serialize_with = "ser_num")]
+    pub r: f64,
+}
+
+/// Sichtbare Figur im Browser: Weg (Gehen/Auto) oder Stehen (Warten/Park).
+#[derive(Debug, Clone, Serialize)]
+pub struct AgentMsg {
+    pub id: u32,
+    pub k: &'static str,
+    pub m: u32,
+    #[serde(serialize_with = "ser_nums")]
+    pub p: Vec<f64>,
+    #[serde(
+        serialize_with = "ser_num_opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub r: Option<f64>,
+    #[serde(serialize_with = "ser_num")]
+    pub t0: f64,
+    #[serde(serialize_with = "ser_num")]
+    pub d: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HourSample {
+    #[serde(serialize_with = "ser_num")]
+    pub t: f64,
+    pub einwohner: usize,
+    #[serde(serialize_with = "ser_num")]
+    pub zufriedenheit: f64,
+    #[serde(serialize_with = "ser_num")]
+    pub luft: f64,
+    #[serde(serialize_with = "ser_num")]
+    pub emission: f64,
+    pub arbeitslose: usize,
+    pub unterwegs: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DaySample {
+    pub tag: i64,
+    pub datum: String,
+    pub jahr: i64,
+    pub einwohner: usize,
+    #[serde(serialize_with = "ser_num")]
+    pub zufriedenheit: f64,
+    #[serde(serialize_with = "ser_num")]
+    pub luft: f64,
+    #[serde(serialize_with = "ser_num")]
+    pub emission_t: f64,
+    #[serde(serialize_with = "ser_num")]
+    pub arbeitslose: f64,
+    pub zuzuege: u32,
+    pub tode: u32,
+    pub haeuser: usize,
+    pub mehrfamilienhaeuser: usize,
+    pub hochhaeuser: usize,
+    pub fabriken: usize,
+    #[serde(serialize_with = "ser_num")]
+    pub bebauung: f64,
+    pub tramlinien: usize,
+    #[serde(serialize_with = "ser_num")]
+    pub fuss: f64,
+    #[serde(serialize_with = "ser_num")]
+    pub auto: f64,
+    #[serde(serialize_with = "ser_num")]
+    pub bahn: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct History {
+    pub stunden: Vec<HourSample>,
+    pub tage: Vec<DaySample>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DayAcc {
+    pub emission_kg: f64,
+    pub luft: f64,
+    pub glueck: f64,
+    pub samples: u32,
+    pub fuss: f64,
+    pub auto: f64,
+    pub bahn: f64,
+    pub arbeitslose: f64,
+    #[serde(default)]
+    pub tode: u32,
+    #[serde(default)]
+    pub zuzuege: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ModeEma {
+    pub fuss: f64,
+    pub auto: f64,
+    pub bahn: f64,
+}
+
+impl ModeEma {
+    pub fn add(&mut self, m: TravelMode, v: f64) {
+        match m {
+            TravelMode::Fuss => self.fuss += v,
+            TravelMode::Auto => self.auto += v,
+            TravelMode::Bahn => self.bahn += v,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct News {
+    pub t: f64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Zuzug {
+    pub aktiv: bool,
+    pub grund: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Perf {
+    pub cpu: f64,
+    pub limit_einwohner: f64,
+    pub gedrosselt: bool,
+}
+
+/// Ereignisse im Live-Datenstrom (`event: d`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "e")]
+pub enum Event {
+    #[serde(rename = "a")]
+    Agent(AgentMsg),
+    #[serde(rename = "h")]
+    Hide { id: u32 },
+    #[serde(rename = "m")]
+    Emote {
+        id: u32,
+        k: &'static str,
+        #[serde(serialize_with = "ser_num")]
+        d: f64,
+    },
+    #[serde(rename = "bm")]
+    BuildingEmote {
+        id: u32,
+        k: &'static str,
+        #[serde(serialize_with = "ser_num")]
+        d: f64,
+    },
+    #[serde(rename = "b")]
+    Building { b: ClientBuilding },
+    #[serde(rename = "bx")]
+    Demolish { id: u32 },
+    #[serde(rename = "roads")]
+    Roads { roads: String },
+    #[serde(rename = "line")]
+    Line {
+        lines: serde_json::Value,
+        stations: serde_json::Value,
+        plots: Vec<usize>,
+    },
+    #[serde(rename = "news")]
+    News { text: String },
+    #[serde(rename = "hist")]
+    Hist {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stunde: Option<HourSample>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tag: Option<DaySample>,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod event {
+        use super::*;
+
+        #[test]
+        fn agent_event_has_tag_a_and_compact_numbers() {
+            let ev = Event::Agent(AgentMsg {
+                id: 3,
+                k: "w",
+                m: 2,
+                p: vec![1.0, 2.5],
+                r: None,
+                t0: 1000.0,
+                d: 500.0,
+            });
+            assert_eq!(
+                serde_json::to_string(&ev).unwrap(),
+                r#"{"e":"a","id":3,"k":"w","m":2,"p":[1,2.5],"t0":1000,"d":500}"#
+            );
+        }
+
+        #[test]
+        fn hist_event_skips_missing_parts() {
+            let ev = Event::Hist {
+                stunde: None,
+                tag: None,
+            };
+            assert_eq!(serde_json::to_string(&ev).unwrap(), r#"{"e":"hist"}"#);
+        }
+    }
+
+    mod resident {
+        use super::*;
+
+        #[test]
+        fn resident_from_javascript_save_parses() {
+            let raw = r#"{"id":1,"vn":"Jürgen","nn":"Hahn","w":false,"m":6,"car":3,"geb":-402913800.3922999,
+                "tod":3285909387.3761597,"home":4,"job":1,"beruf":"Industriemechaniker","glueck":75.8,"partner":null,
+                "ort":"work","schicht":"tag","start":6.009,"eco":0.129,"auto":true,"modus":"fuss","pendel":33.8,
+                "stau":0,"umzug":0,"trauer":0,"freizeit":11,"emo":{"k":"singen","until":259144937.3}}"#;
+            let r: Resident = serde_json::from_str(raw).unwrap();
+            assert_eq!(r.ort, Ort::Work);
+            assert_eq!(r.modus, Some(TravelMode::Fuss));
+            assert_eq!(r.freizeit, 11);
+            assert!(r.trip.is_none());
+        }
+
+        #[test]
+        fn resident_save_omits_runtime_fields() {
+            let raw = r#"{"id":2,"vn":"A","nn":"B","w":true,"m":1,"car":0,"geb":0,"tod":1,"home":null,"job":null,
+                "beruf":null,"glueck":60,"partner":null,"ort":"home","schicht":"nacht","start":21,"eco":0.5,"auto":false,
+                "modus":null,"pendel":0,"stau":0,"umzug":0,"trauer":0,"freizeit":-1,"emo":null}"#;
+            let r: Resident = serde_json::from_str(raw).unwrap();
+            let out = serde_json::to_string(&r).unwrap();
+            assert!(!out.contains("seq") && !out.contains("trip") && !out.contains("ausfluege"));
+            assert_eq!(r.schicht, Schicht::Nacht);
+        }
+    }
+}
