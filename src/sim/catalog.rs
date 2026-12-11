@@ -1,0 +1,441 @@
+//! Gebäudekatalog: jeder Gebäudetyp hat einen festen Schlüssel.
+//!
+//! Der Spielstand speichert nur Schlüssel und Variante. Ohne Kenney-Modell (oder
+//! mit `GEBAEUDE_MODELLE=quader`) zeichnet der Browser einen Quader in Größe und
+//! Farbe aus diesem Katalog. Anwendungen über die API bringen später eigene Modelle
+//! mit. Schlüssel und Funktionen folgen den Spezifikationen „Einwohner“ (Katalog
+//! für die API), „Versorgung“ (neue Gebäude) und „Technologiebaum“ (A2).
+
+use super::model::{Building, BuildingKind};
+use serde::Serialize;
+
+/// Art eines Gebäudes (bestimmt Verhalten in der Simulation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Art {
+    Wohnen,
+    Industrie,
+    Versorgung,
+    Oeffentlich,
+    Kultur,
+    Sicherheit,
+}
+
+/// Ein Gebäudetyp.
+#[derive(Debug, Clone, Serialize)]
+pub struct BuildingType {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub art: Art,
+    /// belegte Grundstücke (1 Grundstück = 2 × 2 Kacheln)
+    pub grundstuecke: u8,
+    /// Quader: Breite, Tiefe, Höhe in Kacheln
+    pub quader: [f64; 3],
+    /// Quaderfarbe
+    pub farbe: &'static str,
+    /// Baukosten in Talern; `None` = noch offen (kommt mit der Wirtschaft)
+    pub baukosten: Option<u32>,
+    /// Arbeitsplätze (0 = keine; Fabriken richten sich nach dem Modell)
+    pub jobs: u32,
+    /// Bewohner höchstens (nur Wohnen)
+    pub plaetze: u32,
+    pub funktion: &'static str,
+}
+
+#[allow(clippy::too_many_arguments)]
+const fn t(
+    key: &'static str,
+    name: &'static str,
+    art: Art,
+    grundstuecke: u8,
+    quader: [f64; 3],
+    farbe: &'static str,
+    baukosten: Option<u32>,
+    jobs: u32,
+    plaetze: u32,
+    funktion: &'static str,
+) -> BuildingType {
+    BuildingType {
+        key,
+        name,
+        art,
+        grundstuecke,
+        quader,
+        farbe,
+        baukosten,
+        jobs,
+        plaetze,
+        funktion,
+    }
+}
+
+use Art::*;
+
+/// Alle Gebäudetypen. Gebaut werden bisher Wohnen, Fabriken, Bauernhof, Lager,
+/// Stadtwerke und Kraftwerk; die übrigen schaltet später der Technologiebaum frei.
+#[rustfmt::skip]
+pub const CATALOG: &[BuildingType] = &[
+    t("wohnen_1", "Einfamilienhaus", Wohnen, 1, [1.2, 1.2, 0.9], "#e8d6b0", None, 0, 4, "1 Wohnung, bis 4 Personen"),
+    t("wohnen_2", "Mehrfamilienhaus", Wohnen, 1, [1.4, 1.4, 1.6], "#d9b98c", None, 0, 10, "3 Wohnungen, bis 10 Personen"),
+    t("wohnen_3", "Hochhaus", Wohnen, 1, [1.5, 1.5, 3.2], "#b8c4d6", None, 0, 20, "6 Wohnungen, bis 20 Personen"),
+    t("fabrik_metall", "Fabrik Metall", Industrie, 1, [1.7, 1.4, 1.2], "#8d8f94", None, 0, 0, "Arbeitsplätze, Emission"),
+    t("fabrik_maschinenbau", "Fabrik Maschinenbau", Industrie, 1, [1.7, 1.4, 1.1], "#7f8a99", None, 0, 0, "Arbeitsplätze, Emission"),
+    t("fabrik_chemie", "Chemiewerk", Industrie, 1, [1.7, 1.4, 1.3], "#a39e7c", None, 0, 0, "Arbeitsplätze, Emission"),
+    t("fabrik_energie", "Kraftwerk", Industrie, 1, [1.7, 1.5, 1.5], "#9b7d6a", None, 0, 0, "Strom für etwa 1000 Einwohner samt Arbeitsplätzen"),
+    t("fabrik_logistik", "Lagerhalle", Industrie, 1, [1.8, 1.4, 1.0], "#a8927a", None, 0, 0, "Arbeitsplätze"),
+    t("fabrik_lebensmittel", "Lebensmittelfabrik", Industrie, 1, [1.7, 1.4, 1.1], "#b59a6e", None, 0, 0, "verarbeitet die Ernte, zählt als Lager"),
+    t("bauernhof", "Bauernhof", Versorgung, 1, [1.6, 1.6, 0.6], "#c9b458", None, 20, 0, "Arbeitsplatz der Bauern, Ernte"),
+    t("lager", "Lager", Versorgung, 1, [1.6, 1.4, 1.0], "#c08a4a", None, 4, 0, "Nahrungsvorrat für 3 Tage"),
+    t("stadtwerke", "Stadtwerke", Versorgung, 1, [1.5, 1.5, 1.2], "#5c9bd1", None, 6, 0, "Wasserversorgung"),
+    t("reservekraftwerk", "Reservekraftwerk", Versorgung, 1, [1.4, 1.4, 1.2], "#8a6d5a", Some(2500), 5, 0, "Strom bei Überlast"),
+    t("klaerwerk", "Klärwerk", Versorgung, 2, [3.4, 1.6, 0.7], "#4fa3a5", Some(2500), 10, 0, "Abwasser klären, Wasserverlust durch Verschmutzung aufheben"),
+    t("recyclingzentrum", "Recyclingzentrum", Versorgung, 1, [1.6, 1.5, 1.0], "#6b9e5e", Some(1500), 15, 0, "nimmt den Müll auf"),
+    t("luftreinigungsturm", "Luftreinigungsturm", Versorgung, 1, [0.8, 0.8, 2.6], "#9fd3c7", Some(2000), 2, 0, "senkt die Verschmutzung"),
+    t("schule", "Schule", Oeffentlich, 1, [1.6, 1.0, 0.9], "#e3a857", None, 0, 0, "je 250 Schüler eine"),
+    t("universitaet", "Universität", Oeffentlich, 1, [1.7, 1.0, 1.5], "#9ccf8f", None, 0, 0, "Studium"),
+    t("universitaet_anbau", "Uni-Erweiterung", Oeffentlich, 1, [1.4, 1.0, 1.3], "#9ccf8f", None, 0, 0, "neben der Universität"),
+    t("forschungszentrum", "Forschungszentrum", Oeffentlich, 1, [1.8, 1.5, 2.0], "#e0a96d", None, 0, 0, "Forschung, genau eines je Stadt"),
+    t("rathaus", "Rathaus", Oeffentlich, 1, [1.2, 1.2, 3.0], "#d4c9a8", None, 0, 0, "Verwaltung, Politik, Adoptionsanträge"),
+    t("gewerbe", "Laden oder Geschäft", Oeffentlich, 1, [1.0, 1.0, 1.3], "#8fc1e3", None, 0, 0, "Arbeitsplatz für Verkäufer"),
+    t("buero", "Bürogebäude", Oeffentlich, 1, [1.3, 1.3, 2.0], "#a7b5c9", None, 0, 0, "Büroarbeitsplätze"),
+    t("krankenhaus", "Krankenhaus", Oeffentlich, 2, [3.4, 1.6, 1.6], "#f2f2f2", Some(3000), 40, 0, "Gesundheit, gegen Pandemie"),
+    t("polizei", "Polizei", Sicherheit, 1, [1.4, 1.2, 1.1], "#4a6fa5", None, 0, 0, "Entdeckung von Verstößen"),
+    t("gericht", "Gericht", Sicherheit, 1, [1.5, 1.3, 1.4], "#b0a48a", Some(2000), 12, 0, "Urteile"),
+    t("gefaengnis", "Gefängnis", Sicherheit, 1, [1.6, 1.6, 1.0], "#7a7a7a", None, 0, 0, "Haftstrafen"),
+    t("feuerwache", "Feuerwache", Sicherheit, 1, [1.5, 1.3, 1.1], "#c84b3c", Some(1500), 12, 0, "Brandschutz"),
+    t("sportplatz", "Sportplatz", Kultur, 1, [1.8, 1.8, 0.2], "#7cbf6a", None, 0, 0, "Vereine, Freizeit"),
+    t("bibliothek", "Bibliothek", Kultur, 1, [1.3, 1.2, 1.2], "#b38fb8", None, 0, 0, "Bildung, Wissen"),
+    t("theater", "Theater und Konzerthaus", Kultur, 1, [1.6, 1.4, 1.5], "#a05c8c", Some(1500), 15, 0, "Kultur"),
+    t("museum", "Museum", Kultur, 1, [1.6, 1.3, 1.3], "#c7a6c9", Some(1500), 8, 0, "Kultur, Ansehen"),
+    t("schwimmbad", "Schwimmbad", Kultur, 1, [1.7, 1.5, 0.6], "#6fc3e0", None, 0, 0, "Freizeit im Sommer"),
+    t("stadion", "Stadion", Kultur, 4, [3.4, 3.4, 1.4], "#8c8c9e", Some(6000), 20, 0, "Großereignisse"),
+    t("hobby_treffpunkt", "Vereinsheim", Kultur, 1, [1.2, 1.2, 0.8], "#d6b07a", None, 0, 0, "Treffpunkt für Hobbys"),
+];
+
+/// Gebäudetyp zu einem Schlüssel; unbekannte Schlüssel ergeben `None`.
+pub fn get(key: &str) -> Option<&'static BuildingType> {
+    CATALOG.iter().find(|b| b.key == key)
+}
+
+/// Fabrikschlüssel zur Branche.
+pub fn factory_key(branche: &str) -> &'static str {
+    match branche {
+        "Maschinenbau" => "fabrik_maschinenbau",
+        "Chemie" => "fabrik_chemie",
+        "Energie" => "fabrik_energie",
+        "Logistik" => "fabrik_logistik",
+        "Lebensmittel" => "fabrik_lebensmittel",
+        _ => "fabrik_metall",
+    }
+}
+
+/// Wohnschlüssel zur Stufe 1–3.
+pub fn housing_key(level: u8) -> &'static str {
+    match level {
+        0 | 1 => "wohnen_1",
+        2 => "wohnen_2",
+        _ => "wohnen_3",
+    }
+}
+
+fn letters(from: u8, to: u8) -> impl Iterator<Item = char> {
+    (from..=to).map(char::from)
+}
+
+/// Kenney-Modelle als Übergang (Variante = Index). Leer = immer Quader.
+pub fn legacy_pool(key: &str) -> Vec<String> {
+    match key {
+        "wohnen_1" => letters(b'a', b'u')
+            .map(|c| format!("suburban/building-type-{c}"))
+            .collect(),
+        "wohnen_2" => letters(b'a', b'k')
+            .map(|c| format!("commercial/building-{c}"))
+            .collect(),
+        "wohnen_3" => letters(b'a', b'e')
+            .map(|c| format!("commercial/building-skyscraper-{c}"))
+            .chain([
+                "commercial/building-l".into(),
+                "commercial/building-m".into(),
+            ])
+            .collect(),
+        k if k.starts_with("fabrik_") => letters(b'a', b't')
+            .map(|c| format!("industrial/building-{c}"))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Varianten, die für neue Gebäude gewählt werden. Schule (e), Universität (k, j)
+/// und Rathaus (Hochhaus m) sind laut Gebäude-Doc für Sondergebäude reserviert.
+pub fn new_variants(key: &str) -> Vec<u8> {
+    let pool = legacy_pool(key).len() as u8;
+    let reserved: &[u8] = match key {
+        "wohnen_2" => &[4, 9, 10], // e, j, k
+        "wohnen_3" => &[6],        // building-m
+        _ => &[],
+    };
+    (0..pool).filter(|v| !reserved.contains(v)).collect()
+}
+
+/// Modellpfad für Schlüssel und Variante, falls es ein Kenney-Modell gibt.
+pub fn legacy_model(key: &str, variante: u8) -> Option<String> {
+    legacy_pool(key).into_iter().nth(variante as usize)
+}
+
+/// Variante eines alten Modellpfads (Spielstände vor dem Katalog).
+pub fn variant_of_model(key: &str, model: &str) -> Option<u8> {
+    legacy_pool(key)
+        .iter()
+        .position(|m| m == model)
+        .map(|i| i as u8)
+}
+
+impl BuildingType {
+    /// Verhalten in der Simulation; `None` = Gebäudeart wird noch nicht simuliert.
+    pub fn kind(&self) -> Option<BuildingKind> {
+        match self.art {
+            Art::Wohnen => Some(BuildingKind::Wohnen),
+            Art::Industrie => Some(BuildingKind::Industrie),
+            Art::Versorgung => Some(BuildingKind::Versorgung),
+            _ => None,
+        }
+    }
+}
+
+/// Prüft ein geladenes Gebäude gegen den Katalog. Ältere Spielstände ohne
+/// Schlüssel bekommen ihn aus Art, Stufe und Branche, die Variante aus dem
+/// Modellpfad. Unbekannte Schlüssel und unpassende Arten werden abgelehnt.
+pub fn migrate(b: &mut Building) -> Result<(), String> {
+    if b.key.is_empty() {
+        let key = match b.kind {
+            BuildingKind::Wohnen => housing_key(b.level),
+            BuildingKind::Industrie => factory_key(b.branche.as_deref().unwrap_or("")),
+            BuildingKind::Versorgung => {
+                return Err(format!("Gebäude {} ohne Gebäudeschlüssel", b.id))
+            }
+        };
+        b.key = key.to_string();
+        b.variante = b
+            .model
+            .as_deref()
+            .and_then(|m| variant_of_model(key, m))
+            .unwrap_or(0);
+    }
+    b.model = None;
+    let typ = get(&b.key).ok_or(format!(
+        "unbekannter Gebäudeschlüssel \"{}\" (Gebäude {})",
+        b.key, b.id
+    ))?;
+    if typ.kind() != Some(b.kind) {
+        return Err(format!(
+            "Gebäude {}: Schlüssel {} passt nicht zur Art {:?}",
+            b.id, b.key, b.kind
+        ));
+    }
+    Ok(())
+}
+
+/// Kurzform für den Browser: Schlüssel, Name, Art und Quader.
+#[derive(Debug, Clone, Serialize)]
+pub struct ClientType {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub art: Art,
+    pub q: [f64; 3],
+    pub farbe: &'static str,
+}
+
+pub fn client_catalog() -> Vec<ClientType> {
+    CATALOG
+        .iter()
+        .map(|b| ClientType {
+            key: b.key,
+            name: b.name,
+            art: b.art,
+            q: b.quader,
+            farbe: b.farbe,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    mod catalog {
+        use super::*;
+
+        #[test]
+        fn keys_are_unique_and_lowercase() {
+            let mut seen = HashSet::new();
+            for b in CATALOG {
+                assert!(seen.insert(b.key), "Schlüssel doppelt: {}", b.key);
+                assert!(
+                    b.key
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit()),
+                    "Schlüssel {} nur Kleinbuchstaben, Ziffern, _",
+                    b.key
+                );
+            }
+        }
+
+        #[test]
+        fn box_fits_the_plots_and_has_height() {
+            for b in CATALOG {
+                let [w, d, h] = b.quader;
+                assert!(h > 0.0, "{}", b.key);
+                // 1 Grundstück = 2 × 2 Kacheln; mehrere liegen nebeneinander
+                assert!(w * d <= 4.0 * f64::from(b.grundstuecke) + 1e-9, "{}", b.key);
+                assert!(b.farbe.starts_with('#') && b.farbe.len() == 7, "{}", b.key);
+            }
+        }
+    }
+
+    mod get {
+        use super::*;
+
+        #[test]
+        fn finds_known_key() {
+            let b = get("bauernhof").unwrap();
+            assert_eq!(b.art, Art::Versorgung);
+            assert_eq!(b.jobs, 20);
+        }
+
+        #[test]
+        fn rejects_unknown_key() {
+            assert!(get("raumhafen").is_none());
+            assert!(get("").is_none());
+        }
+    }
+
+    mod legacy_model {
+        use super::*;
+
+        #[test]
+        fn maps_variant_to_kenney_model_and_back() {
+            let m = legacy_model("wohnen_2", 3).unwrap();
+            assert_eq!(m, "commercial/building-d");
+            assert_eq!(variant_of_model("wohnen_2", &m), Some(3));
+            assert_eq!(
+                legacy_model("fabrik_chemie", 19).as_deref(),
+                Some("industrial/building-t")
+            );
+        }
+
+        #[test]
+        fn new_types_have_no_model() {
+            assert_eq!(legacy_model("bauernhof", 0), None);
+            assert_eq!(legacy_model("wohnen_1", 200), None);
+            assert_eq!(variant_of_model("wohnen_1", "commercial/building-a"), None);
+        }
+    }
+
+    mod new_variants {
+        use super::*;
+
+        #[test]
+        fn reserved_models_are_not_chosen() {
+            let v = new_variants("wohnen_2");
+            assert_eq!(v.len(), 8);
+            assert!(!v.contains(&4) && !v.contains(&9) && !v.contains(&10));
+            assert!(!new_variants("wohnen_3").contains(&6));
+        }
+
+        #[test]
+        fn types_without_models_have_no_variants() {
+            assert!(new_variants("lager").is_empty());
+            assert_eq!(new_variants("fabrik_metall").len(), 20);
+        }
+    }
+
+    mod migrate {
+        use super::*;
+
+        fn building(kind: BuildingKind, level: u8) -> Building {
+            Building {
+                id: 1,
+                kind,
+                plot: 0,
+                d: 0,
+                level,
+                key: String::new(),
+                variante: 0,
+                model: None,
+                bewohner: Vec::new(),
+                arbeiter: Vec::new(),
+                jobs: 0,
+                anwesend: 0,
+                gebaut: 0.0,
+                adresse: String::new(),
+                umgebaut: None,
+                branche: None,
+                name: None,
+            }
+        }
+
+        #[test]
+        fn old_model_path_becomes_key_and_variant() {
+            let mut b = building(BuildingKind::Wohnen, 3);
+            b.model = Some("commercial/building-l".into());
+            migrate(&mut b).unwrap();
+            assert_eq!((b.key.as_str(), b.variante), ("wohnen_3", 5));
+            assert_eq!(b.model, None);
+            let mut f = building(BuildingKind::Industrie, 1);
+            f.branche = Some("Energie".into());
+            f.model = Some("industrial/building-c".into());
+            migrate(&mut f).unwrap();
+            assert_eq!((f.key.as_str(), f.variante), ("fabrik_energie", 2));
+        }
+
+        #[test]
+        fn unknown_key_is_rejected() {
+            let mut b = building(BuildingKind::Wohnen, 1);
+            b.key = "raumhafen".into();
+            let err = migrate(&mut b).unwrap_err();
+            assert!(err.contains("unbekannter Gebäudeschlüssel"), "{err}");
+        }
+
+        #[test]
+        fn key_of_other_kind_is_rejected() {
+            let mut b = building(BuildingKind::Wohnen, 1);
+            b.key = "bauernhof".into();
+            assert!(migrate(&mut b).is_err());
+            let mut v = building(BuildingKind::Versorgung, 1);
+            assert!(
+                migrate(&mut v).is_err(),
+                "Versorgung braucht einen Schlüssel"
+            );
+            v.key = "bauernhof".into();
+            assert!(migrate(&mut v).is_ok());
+        }
+    }
+
+    mod keys {
+        use super::*;
+
+        #[test]
+        fn factory_and_housing_keys_exist_in_catalog() {
+            for br in [
+                "Metall",
+                "Maschinenbau",
+                "Chemie",
+                "Energie",
+                "Logistik",
+                "Lebensmittel",
+            ] {
+                assert!(get(factory_key(br)).is_some(), "{br}");
+            }
+            for l in 1..=3 {
+                assert_eq!(get(housing_key(l)).unwrap().art, Art::Wohnen);
+            }
+        }
+
+        #[test]
+        fn unknown_branch_falls_back_to_metal() {
+            assert_eq!(factory_key("Unbekannt"), "fabrik_metall");
+            assert_eq!(housing_key(9), "wohnen_3");
+        }
+    }
+}

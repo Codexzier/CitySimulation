@@ -45,3 +45,6 @@ services:
 
       # --- Täglicher Export für die GitHub-Seite (lokale Uhrzeit, siehe TZ)
       EXPORT_ZEIT: "00:05"
+
+      # --- Gebäude: "kenney" = Kenney-Modelle, wo es eins gibt; "quader" = nur Quader aus dem Katalog
+      GEBAEUDE_MODELLE: "kenney"

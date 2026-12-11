@@ -8,11 +8,18 @@ const COLORS = {
   wieseDunkel: [129, 184, 99],
   rasen: [166, 214, 128],
   beton: [186, 183, 174],
+  acker: [181, 160, 104],
   park: [111, 176, 95],
   schotter: [163, 154, 138],
   bahnsteig: [201, 196, 189],
   strasse: [93, 100, 112],
 };
+
+// Boden unter einem Gebäude: Acker beim Bauernhof, Beton bei Industrie und Versorgung
+function groundOf(b) {
+  if (b.key === 'bauernhof') return COLORS.acker;
+  return b.k === 'w' ? COLORS.rasen : COLORS.beton;
+}
 
 // Straßenstücke: offene Seiten im Grundzustand (0 = +x/Ost, 1 = -z/Nord, 2 = -x/West, 3 = +z/Süd)
 const PIECES = [
@@ -37,9 +44,11 @@ function compose(x, y, z, rotY, sx = 1, sy = sx, sz = sx) {
 }
 
 export class CityView {
-  constructor(scene, assets) {
+  constructor(scene, assets, opts = {}) {
     this.scene = scene;
     this.assets = assets;
+    this.onlyBoxes = !!opts.onlyBoxes; // ?quader=1: Kenney-Modelle aus
+
     this.root = new THREE.Group();
     scene.add(this.root);
     this.groups = new Map(); // Modellname → InstancedGroup
@@ -165,7 +174,7 @@ export class CityView {
         else if (t === 'plot') {
           const p = this.plots[this.plotIndexAt(i, j)];
           if (p?.blocked) c = COLORS.schotter;
-          else if (p?.building) c = p.building.k === 'i' ? COLORS.beton : COLORS.rasen;
+          else if (p?.building) c = groundOf(p.building);
         }
         if (this.railTiles?.has(k)) c = COLORS.schotter;
         if (this.platformTiles?.has(k)) c = COLORS.bahnsteig;
@@ -228,19 +237,26 @@ export class CityView {
   }
 
   // ------------------------------------------------------------------ Gebäude
+  // Modell zum Gebäude: Kenney-Modell, falls gesendet und geladen, sonst Quader aus dem Katalog.
+  modelName(b) {
+    if (b.m && !this.onlyBoxes && this.assets.get(b.m)) return b.m;
+    return `quader:${b.key}`;
+  }
+
   setBuilding(b, animate = true) {
+    const name = this.modelName(b);
     const prev = this.buildings.get(b.id);
     if (prev) {
-      if (prev.b.m === b.m) return;
-      this.group(prev.b.m)?.remove(b.id);
+      if (prev.name === name && prev.b.l === b.l) return;
+      this.group(prev.name)?.remove(b.id);
     }
     const plot = this.plots[b.p];
-    const model = this.assets.get(b.m);
+    const model = this.assets.get(name);
     if (!plot || !model) return;
-    const entry = { b, plot, model, scale: 1 };
+    const entry = { b, name, plot, model, scale: 1 };
     this.buildings.set(b.id, entry);
     plot.building = b;
-    const g = this.group(b.m, { castShadow: true, receiveShadow: true });
+    const g = this.group(name, { castShadow: true, receiveShadow: true });
     if (!g) return;
     if (animate) {
       entry.scale = 0.05;
@@ -255,7 +271,7 @@ export class CityView {
   removeBuilding(id) {
     const e = this.buildings.get(id);
     if (!e) return;
-    this.group(e.b.m)?.remove(id);
+    this.group(e.name)?.remove(id);
     e.plot.building = null;
     this.buildings.delete(id);
     this.anims.delete(id);
@@ -309,7 +325,7 @@ export class CityView {
       a.t += dt / 1.4;
       const t = Math.min(1, a.t);
       e.scale = 0.05 + 0.95 * (1 - (1 - t) ** 3);
-      this.group(e.b.m).set(id, compose(e.plot.x, 0, e.plot.z, e.b.r, e.scale));
+      this.group(e.name).set(id, compose(e.plot.x, 0, e.plot.z, e.b.r, e.scale));
       if (t >= 1) this.anims.delete(id);
     }
     if (this.treesDirty) {

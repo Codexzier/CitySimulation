@@ -1,5 +1,6 @@
 //! Arbeit: Fabriken, Arbeitssuche und Jobwechsel.
 
+use super::catalog;
 use super::model::*;
 use super::names::{berufe, betriebsnamen, branchen_je_viertel};
 use super::population::address;
@@ -63,7 +64,9 @@ impl Simulation {
             plot: plot_id,
             d,
             level: 1,
-            model: format!("industrial/building-{letter}"),
+            key: catalog::factory_key(branche).to_string(),
+            variante: (letter as u8 - b'a'),
+            model: None,
             bewohner: Vec::new(),
             arbeiter: Vec::new(),
             jobs,

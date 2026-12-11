@@ -210,6 +210,7 @@ etwa 6–7 Wochen bei rund 950 Einwohnern ein. Mit `ZEITRAFFER` läuft alles gle
 | `TRAM_SCHWELLE` | `30` | Autopendler je Tag zwischen zwei Vierteln, ab denen eine Straßenbahn gebaut wird |
 | `MAX_TRAM_LINIEN` | `6` | höchstens so viele Straßenbahnlinien |
 | `EXPORT_ZEIT` | `00:05` | Uhrzeit für den täglichen Export |
+| `GEBAEUDE_MODELLE` | `kenney` | `quader` zeigt alle Gebäude als Quader aus dem Gebäudekatalog (Übergang ohne Kenney-Modelle) |
 | `SEED` | zufällig | feste Zufallszahl für eine reproduzierbare Karte und reproduzierbares Wetter |
 | `PORT` | `8080` | Port des Webservers |
 | `DATEN_VERZEICHNIS` | `./data` | Spielstand und Export |
@@ -217,6 +218,7 @@ etwa 6–7 Wochen bei rund 950 Einwohnern ein. Mit `ZEITRAFFER` läuft alles gle
 
 Für Bildschirmfotos kann die Beleuchtung im Browser fest eingestellt werden:
 `http://<pi>:8080/?tageszeit=12` (und `&wetter=regen|schnee|nebel|klar` für das Wetterbild).
+Mit `?quader=1` zeigt nur dieser Browser alle Gebäude als Quader.
 
 ## Täglicher Upload auf GitHub
 

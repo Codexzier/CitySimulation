@@ -97,6 +97,10 @@ pub fn build_svg(sim: &Simulation) -> String {
                 (["#7cc47a", "#5b9bd5", "#2f5f9e"][i], [1.2, 1.35, 1.5][i])
             }
             BuildingKind::Industrie => ("#9a8f7e", 1.6),
+            BuildingKind::Versorgung => (
+                crate::sim::catalog::get(&b.key).map_or("#c9b458", |t| t.farbe),
+                1.5,
+            ),
         };
         let _ = writeln!(
             out,

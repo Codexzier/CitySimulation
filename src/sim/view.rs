@@ -1,5 +1,6 @@
 //! Browser-Ansicht: Startdaten für neue Verbindungen und Detailinfos für Klicks.
 
+use super::catalog;
 use super::model::*;
 use super::names::EMOTES;
 use super::transit::LineKind;
@@ -36,14 +37,19 @@ impl Simulation {
         let p = &self.world.plots[b.plot];
         Some(ClientBuilding {
             id: b.id,
-            k: if b.kind == BuildingKind::Wohnen {
-                "w"
-            } else {
-                "i"
+            k: match b.kind {
+                BuildingKind::Wohnen => "w",
+                BuildingKind::Industrie => "i",
+                BuildingKind::Versorgung => "v",
             },
+            key: b.key.clone(),
             p: b.plot,
             l: b.level,
-            m: b.model.clone(),
+            m: if self.cfg.kenney_modelle {
+                catalog::legacy_model(&b.key, b.variante).unwrap_or_default()
+            } else {
+                String::new()
+            },
             r: r2(p.rot),
         })
     }
@@ -81,6 +87,7 @@ impl Simulation {
             "lines": self.transit.client_lines(),
             "agents": agents,
             "models": { "char": char_models(), "car": CAR_MODELS },
+            "katalog": catalog::client_catalog(),
             "emotes": emotes,
             "stats": self.compute_stats(),
             "history": self.history,
@@ -315,7 +322,8 @@ impl Simulation {
 
 #[cfg(test)]
 mod tests {
-    use crate::sim::testutil::sim;
+    use crate::sim::catalog;
+    use crate::sim::testutil::{cfg, quiet_sim, sim};
 
     mod client_init {
         use super::*;
@@ -336,6 +344,7 @@ mod tests {
                 "lines",
                 "agents",
                 "models",
+                "katalog",
                 "emotes",
                 "stats",
                 "history",
@@ -355,6 +364,54 @@ mod tests {
             let v = s.client_init();
             assert_eq!(v["buildings"].as_array().unwrap().len(), s.buildings.len());
             assert!(v["buildings"][0]["k"] == "i" || v["buildings"][0]["k"] == "w");
+        }
+
+        #[test]
+        fn box_size_follows_catalog() {
+            let v = sim(15).client_init();
+            let list = v["katalog"].as_array().unwrap();
+            assert_eq!(list.len(), catalog::CATALOG.len());
+            for t in list {
+                let typ = catalog::get(t["key"].as_str().unwrap()).unwrap();
+                let q: Vec<f64> = t["q"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_f64().unwrap())
+                    .collect();
+                assert_eq!(q, typ.quader.to_vec(), "{}", typ.key);
+            }
+        }
+    }
+
+    mod client_building {
+        use super::*;
+
+        #[test]
+        fn sends_key_and_kenney_model_by_default() {
+            let s = sim(15);
+            for id in s.buildings.keys() {
+                let b = s.client_building(*id).unwrap();
+                assert_eq!(b.key, s.buildings[id].key);
+                assert!(catalog::get(&b.key).is_some());
+                if catalog::legacy_pool(&b.key).is_empty() {
+                    assert!(b.m.is_empty(), "{} hat kein Modell", b.key);
+                } else {
+                    assert!(!b.m.is_empty(), "{} hat ein Modell", b.key);
+                }
+            }
+        }
+
+        #[test]
+        fn box_mode_sends_no_models() {
+            let mut c = cfg(15);
+            c.kenney_modelle = false;
+            let mut s = quiet_sim(c);
+            s.init(None);
+            assert!(s
+                .buildings
+                .keys()
+                .all(|id| s.client_building(*id).unwrap().m.is_empty()));
         }
     }
 

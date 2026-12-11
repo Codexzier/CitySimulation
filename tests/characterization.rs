@@ -3,6 +3,7 @@
 
 use chrono::{TimeZone, Utc};
 use citysimulation::config::{Config, DAY};
+use citysimulation::sim::catalog;
 use citysimulation::sim::model::{BuildingKind, Ort};
 use citysimulation::sim::state::SavedState;
 use citysimulation::sim::{FixedClock, Simulation};
@@ -167,6 +168,33 @@ fn node_save_with_tram_line_loads_and_keeps_running() {
     run_days(&mut s, 2.0);
     assert_consistent(&s);
     assert_eq!(s.day_index() + 1, 6);
+}
+
+#[test]
+fn node_save_buildings_get_catalog_keys_with_same_models() {
+    let saved = fixture("stadt_v3_tram.json.gz");
+    let models: Vec<(u32, String)> = saved
+        .buildings
+        .iter()
+        .map(|b| (b.id, b.model.clone().expect("Node-Stand hat Modellpfade")))
+        .collect();
+    let mut s = new_sim(cfg(1));
+    s.init(Some(saved));
+    for (id, model) in models {
+        let b = &s.buildings[&id];
+        assert!(catalog::get(&b.key).is_some(), "Schlüssel {}", b.key);
+        assert_eq!(
+            catalog::legacy_model(&b.key, b.variante).as_deref(),
+            Some(model.as_str()),
+            "Gebäude {id}"
+        );
+    }
+    let json = serde_json::to_string(&s.serialize()).unwrap();
+    assert!(
+        !json.contains("\"model\""),
+        "Spielstand speichert nur Schlüssel"
+    );
+    assert!(json.contains("\"key\":\"wohnen_1\""));
 }
 
 #[test]

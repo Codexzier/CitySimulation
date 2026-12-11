@@ -42,6 +42,10 @@ pub struct Config {
 
     // Export für die GitHub-Seite
     pub export_zeit: String,
+
+    /// `true` = Kenney-Modelle zeigen, wo es eins gibt; `false` = nur Quader aus dem Katalog
+    /// (`GEBAEUDE_MODELLE=quader`, Übergang laut Gebäude-Doc).
+    pub kenney_modelle: bool,
 }
 
 impl Default for Config {
@@ -120,6 +124,15 @@ impl Config {
             max_tram_linien: num("MAX_TRAM_LINIEN", 6.0, 0.0, 12.0).round() as usize,
 
             export_zeit: text("EXPORT_ZEIT", "00:05"),
+
+            kenney_modelle: match text("GEBAEUDE_MODELLE", "kenney").to_lowercase().as_str() {
+                "quader" => false,
+                "kenney" => true,
+                other => {
+                    eprintln!("[config] GEBAEUDE_MODELLE=\"{other}\" unbekannt (kenney|quader), verwende kenney");
+                    true
+                }
+            },
         }
     }
 }
@@ -190,6 +203,14 @@ mod tests {
                 ("LEBENSDAUER_MAX_TAGE", "10"),
             ]);
             assert_eq!(c.lebensdauer_max_ms, c.lebensdauer_min_ms);
+        }
+
+        #[test]
+        fn building_models_switch_between_kenney_and_boxes() {
+            assert!(cfg(&[]).kenney_modelle);
+            assert!(!cfg(&[("GEBAEUDE_MODELLE", "Quader")]).kenney_modelle);
+            assert!(cfg(&[("GEBAEUDE_MODELLE", "kenney")]).kenney_modelle);
+            assert!(cfg(&[("GEBAEUDE_MODELLE", "lego")]).kenney_modelle);
         }
     }
 }

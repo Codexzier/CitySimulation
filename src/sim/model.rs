@@ -36,6 +36,8 @@ pub enum TravelMode {
 pub enum BuildingKind {
     Wohnen,
     Industrie,
+    /// Bauernhof, Lager, Stadtwerke und weitere Versorgungsbauten (ab M2)
+    Versorgung,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,7 +202,15 @@ pub struct Building {
     pub plot: usize,
     pub d: usize,
     pub level: u8,
-    pub model: String,
+    /// Schlüssel im Gebäudekatalog (`catalog::CATALOG`)
+    #[serde(default)]
+    pub key: String,
+    /// Variante innerhalb des Schlüssels (wählt im Übergang das Kenney-Modell)
+    #[serde(default)]
+    pub variante: u8,
+    /// Modellpfad alter Spielstände; wird beim Laden in Schlüssel und Variante übersetzt.
+    #[serde(default, skip_serializing)]
+    pub model: Option<String>,
     pub bewohner: Vec<u32>,
     pub arbeiter: Vec<u32>,
     pub jobs: u32,
@@ -219,6 +229,8 @@ pub struct Building {
 pub struct ClientBuilding {
     pub id: u32,
     pub k: &'static str,
+    /// Katalogschlüssel; ohne Modell (`m` leer) zeichnet der Browser den Quader dazu.
+    pub key: String,
     pub p: usize,
     pub l: u8,
     pub m: String,

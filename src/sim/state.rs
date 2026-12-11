@@ -125,7 +125,8 @@ impl Simulation {
         self.transit = Transit::restore(&mut self.world, &s.transit);
         self.paths = PathFinder::new(&self.world);
         self.buildings.clear();
-        for b in s.buildings {
+        for mut b in s.buildings {
+            super::catalog::migrate(&mut b)?;
             let plot = self
                 .world
                 .plots

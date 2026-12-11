@@ -220,6 +220,24 @@ export class Assets {
     this.models.set(`characters/${name}`, { geometry: idle, material: null, kit: 'characters' });
   }
 
+  // Quader aus dem Gebäudekatalog des Servers (Schlüssel → Größe und Farbe).
+  // Neue Gebäude ohne Modell und der Quader-Modus (?quader=1) zeichnen diese.
+  setCatalog(list = []) {
+    for (const t of list) {
+      const name = `quader:${t.key}`;
+      const old = this.models.get(name);
+      if (old) old.geometry.dispose();
+      const [w, d, h] = t.q;
+      const geometry = new THREE.BoxGeometry(w, h, d);
+      geometry.translate(0, h / 2, 0);
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+      const material = new THREE.MeshLambertMaterial({ color: new THREE.Color(t.farbe) });
+      material.name = name;
+      this.models.set(name, { geometry, material, size: new THREE.Vector3(w, h, d), kit: 'quader' });
+    }
+  }
+
   get(name) {
     return this.models.get(name);
   }

@@ -1,5 +1,6 @@
 //! Bevölkerung: Zuzug, Tod, Wohnungssuche und Wohnungsbau.
 
+use super::catalog;
 use super::model::*;
 use super::names::{NACHNAMEN, VORNAMEN_M, VORNAMEN_W};
 use super::world::{Plot, RES_DISTRICTS};
@@ -22,29 +23,6 @@ const RES_STREETS: [&str; 14] = [
     "Buchenweg",
     "Am Hang",
 ];
-
-fn letters(a: u8, b: u8) -> impl Iterator<Item = char> {
-    (a..=b).map(char::from)
-}
-
-/// Gebäudemodelle je Wohnstufe (Haus, Mehrfamilienhaus, Hochhaus)
-pub fn models(level: u8) -> Vec<String> {
-    match level {
-        1 => letters(b'a', b'u')
-            .map(|c| format!("suburban/building-type-{c}"))
-            .collect(),
-        2 => letters(b'a', b'k')
-            .map(|c| format!("commercial/building-{c}"))
-            .collect(),
-        _ => letters(b'a', b'e')
-            .map(|c| format!("commercial/building-skyscraper-{c}"))
-            .chain([
-                "commercial/building-l".to_string(),
-                "commercial/building-m".to_string(),
-            ])
-            .collect(),
-    }
-}
 
 pub fn address(plot: &Plot, streets: &[&str]) -> String {
     let n = u8::from(plot.facing == super::world::Facing::N) as usize;
@@ -352,7 +330,8 @@ impl Simulation {
     pub(crate) fn build_house(&mut self, plot_id: usize) -> u32 {
         let id = self.next_bid;
         self.next_bid += 1;
-        let model = self.rng.pick(&models(1)).clone();
+        let key = catalog::housing_key(1);
+        let variante = *self.rng.pick(&catalog::new_variants(key));
         let plot = &self.world.plots[plot_id];
         let b = Building {
             id,
@@ -360,7 +339,9 @@ impl Simulation {
             plot: plot_id,
             d: plot.district,
             level: 1,
-            model,
+            key: key.to_string(),
+            variante,
+            model: None,
             bewohner: Vec::new(),
             arbeiter: Vec::new(),
             jobs: 0,
@@ -395,12 +376,14 @@ impl Simulation {
         let Some(level) = self.buildings.get(&bid).map(|b| b.level + 1) else {
             return;
         };
-        let model = self.rng.pick(&models(level)).clone();
+        let key = catalog::housing_key(level);
+        let variante = *self.rng.pick(&catalog::new_variants(key));
         let Some(b) = self.buildings.get_mut(&bid) else {
             return;
         };
         b.level = level;
-        b.model = model;
+        b.key = key.to_string();
+        b.variante = variante;
         b.umgebaut = Some(now);
         let text = format!(
             "{}: {} wird zum {}",

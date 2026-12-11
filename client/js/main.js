@@ -149,7 +149,8 @@ function onInit(init) {
   }
   if (!env) env = new Environment(scene, renderer, assets);
   if (weatherOverride) env.setWeather(weatherOverride);
-  if (!city) city = new CityView(scene, assets);
+  assets.setCatalog(init.katalog);
+  if (!city) city = new CityView(scene, assets, { onlyBoxes: params.get('quader') === '1' });
   city.build(init);
   env.setCity(init.world.size);
   if (!agents) agents = new AgentView(scene, assets, init);

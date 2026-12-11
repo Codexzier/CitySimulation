@@ -5,6 +5,7 @@
 //! Straßenbahnbau, Statistik, Browser-Ansicht und Spielstand.
 
 pub mod calendar;
+pub mod catalog;
 pub mod emotes;
 pub mod environment;
 pub mod hourly;
