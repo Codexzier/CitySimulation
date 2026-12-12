@@ -122,6 +122,9 @@ pub struct Traits {
     /// Gier 0–100 (ab B7)
     #[serde(default = "moral_unset")]
     pub gier: u8,
+    /// geerbte Überzeugungen (ab B7; sonst aus Eigenschaften abgeleitet)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub werte: Option<super::politics::Werte>,
 }
 
 /// Platzhalter für Gesetzestreue und Gier in Ständen vor B7

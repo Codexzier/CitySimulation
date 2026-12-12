@@ -151,7 +151,6 @@ impl Ziel {
                 Some("Einwohnerleben (B5)")
             }
             Kino | Kreativberufe => Some("einem späteren Ausbau (Gewerbe)"),
-            SozialeMedien | Abstimmung => Some("Katastrophen, Gesetze, Politik (B7)"),
             Nachtschicht | Bahnsteig | Langsam | Backstein | Verderb | Hitzetage => {
                 Some("einem späteren Ausbau")
             }
@@ -702,7 +701,7 @@ mod tests {
 
         #[test]
         fn later_targets_name_their_baustein() {
-            assert!(Ziel::Abstimmung.wartet_auf().unwrap().contains("B7"));
+            assert!(Ziel::Kino.wartet_auf().unwrap().contains("Gewerbe"));
             assert_eq!(Ziel::Entdeckung.wartet_auf(), None);
             assert!(Ziel::SchulPlaetze.wartet_auf().unwrap().contains("B5"));
         }

@@ -44,6 +44,9 @@ pub struct Config {
     pub test_tempo: bool,
     /// Wirtschaftssystem einer neuen Stadt (`WIRTSCHAFT`); ein Spielstand behält seins.
     pub wirtschaft: crate::sim::economy::System,
+    /// Einkommensteuer zum Start in Kapitalismus und Grundeinkommen (`STEUERSATZ` in %,
+    /// 0–60, Schritte von 5); danach entscheidet der Stadtrat.
+    pub start_steuer: f64,
     pub tag_nacht_wechsel_ms: f64,
     pub einwohner_pro_stunde: f64,
     /// Zuzug: aus (Standard, nur Geburten), selten (höchstens 1 je Tag) oder stuendlich
@@ -147,6 +150,7 @@ impl Config {
                     crate::sim::economy::System::Kapitalismus
                 })
             },
+            start_steuer: (num("STEUERSATZ", 10.0, 0.0, 60.0) / 5.0).round() * 0.05,
             test_tempo: match text("TEST_TEMPO", "an").to_lowercase().as_str() {
                 "an" | "ja" | "1" | "true" => true,
                 "aus" | "nein" | "0" | "false" => false,

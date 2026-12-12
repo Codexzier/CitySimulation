@@ -323,3 +323,28 @@ async fn statistics_include_disasters_and_sickness() {
     assert_eq!(k["lagen"][0]["stufe"], "normal");
     assert!(k["kranke"].is_number());
 }
+
+#[tokio::test]
+async fn politics_shows_the_council_once_the_town_is_big_enough() {
+    let app = app("politik");
+    let v = json(call(&app, "/api/politik", &[]).await).await;
+    assert_eq!(v["aktiv"], false);
+    assert_eq!(v["abEinwohner"], 20);
+    assert!(v["steuern"]["einkommen"].is_number());
+    {
+        let mut sim = app.sim.lock().unwrap();
+        for _ in 0..25 {
+            sim.spawn_resident(0.0);
+        }
+        let ende = sim.sim_ms + citysimulation::config::DAY;
+        while sim.sim_ms < ende {
+            sim.step(600_000.0);
+        }
+    }
+    let v = json(call(&app, "/api/politik", &[]).await).await;
+    assert_eq!(v["aktiv"], true);
+    assert_eq!(v["rat"].as_array().unwrap().len(), 3);
+    assert!(!v["rat"][0]["wissen"].as_array().unwrap().is_empty());
+    let s = json(call(&app, "/api/statistik", &[]).await).await;
+    assert_eq!(s["stats"]["politik"]["sitze"], 3);
+}

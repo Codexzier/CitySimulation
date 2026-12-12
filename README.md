@@ -255,7 +255,8 @@ kann beides dorthin legen:
   Baukosten am Tag) und ihren Anteil an Neubauten. Gebäude altern um 1 % am Tag und
   werden bei 20 % am selben Ort ersetzt (60 % der Baukosten).
 - **Kapitalismus:** Löhne nach Bildung, Karriere und Begabung, Gewinne an Eigentümer
-  (Ehrgeiz ab 80), 15 % Gewinnsteuer und 17 % Einkommensteuer. Konjunktur im 60-Tage-Takt;
+  (Ehrgeiz ab 80), Gewinnsteuer (Start 15 %) und Einkommensteuer (Start 10 %, `STEUERSATZ`),
+  beide setzt danach der Stadtrat. Konjunktur im 60-Tage-Takt;
   neue Fabriken nur im Aufschwung und erst ab 5 % Arbeitslosen. Etwas mehr Forschung und
   Emission.
 - **Planwirtschaft:** alle 7 Tage ein Plan (Soll = geschätzter Bedarf, umso genauer, je
@@ -267,7 +268,8 @@ kann beides dorthin legen:
 - **Grundeinkommen mit Bedarfsbau:** jede Person bekommt Grundeinkommen (Kinder die
   Hälfte); die Höhe (20–60 Taler, Start 40) folgt dem Haushalt. Wer kaum Lust auf Arbeit
   hat, arbeitet freiwillig nicht. Private Betriebe führen 45 % ihrer Wertschöpfung ab;
-  neue Fabriken nur, wenn Waren fehlen und die vorhandenen besetzt sind.
+  neue Fabriken nur, wenn Waren fehlen und die vorhandenen besetzt sind. Einkommensteuer
+  wie im Kapitalismus (Start 10 %, Stadtrat).
 - Die Kachel **„Wirtschaft“** öffnet die Wirtschaftsansicht mit den Leitwerten
   (Stadtprodukt, Arbeitslose, Gini, Staatshaushalt und dem Leitwert des Systems) und
   12 Kennzahlen in sechs Reitern: Leistung (Stadtprodukt, Produktion je Branche,
@@ -335,6 +337,42 @@ kann beides dorthin legen:
   Aufklärungsquote, Urteile, Dunkelziffer, laufende Strafen, Proteste, Taten nach Art,
   Sicherheit je Viertel und den Verlauf. Im Infofenster stehen Gesetzestreue, Gier,
   Haft, Sozialdienst und Vorstrafe.
+
+**Politik**
+- Ab 20 Einwohnern regiert ein **Stadtrat** mit 3 Sitzen, ab 101 Einwohnern mit 7; einer
+  ist Bürgermeister. Ratsmitglieder arbeiten im Rathaus (Beruf „Ratsmitglied“).
+- **Wahlen** alle 20 Tage. Kapitalismus und Grundeinkommen wählen frei: Erwachsene stimmen
+  für den Kandidaten, dessen Überzeugungen ihren eigenen am nächsten sind (Freunde und
+  Nachbarn zählen mit, Not zieht zur Gemeinschaft). Kommunismus bestimmt den Rat nach
+  Sozialbedürfnis, in der Planwirtschaft ernennt der Rat seine Nachfolger. Wer stirbt,
+  wegzieht, in Rente geht, in Haft kommt, unter 20 Beliebtheit fällt oder bei Bestechung
+  auffliegt, wird per Nachwahl ersetzt.
+- Jeder Einwohner hat **Überzeugungen** 0–100 (Sparsamkeit, Sicherheit, Umwelt,
+  Gemeinschaft, Wachstum) und eine Sturheit; Kinder erben sie. Daraus folgt eine von vier
+  **Richtungen**: Ordnung, Wohlstand, Umwelt, Gemeinschaft.
+- **Wissen mit Fehlern:** Ratsmitglieder sehen die Kennzahlen des Vortags mit ±5 % bis
+  ±30 % Fehler (Qualifikation und Besetzung des Rathauses), über Statistikamt (80),
+  Berater (70), Beschwerden (40, übertreiben Kriminalität), Freunde (50), ab Rundfunk
+  Medien (50, Kriminalität × 1,5) und ab Social Media soziale Medien (30, Gerüchte).
+- **Anträge:** höchstens einer am Tag. Pflicht nach einem Protest, sonst eine erkannte
+  Vorwarnung (ein schlecht informierter Rat kann sie übersehen) oder Kennzahlen und
+  Überzeugungen. Möglich sind Einkommen- und Unternehmensteuer ±5 Punkte (0–60 %), mehr
+  Polizei, Strafmaß ±1, Umweltauflage (−20 % Emission, −5 % Produktion), Gegenmaßnahmen
+  gegen Katastrophen und ein Stadtfest. Einfache Mehrheit, Gesetze zwei Drittel; ab
+  Hybrider Demokratie entscheiden die Einwohner große Fragen per Bürgerentscheid.
+- Jede Stimme hat einen **Begründungssatz** mit Quelle und Alter der Information, daneben
+  der echte Wert. Nach 5 Tagen zieht der Rat Bilanz; je weniger stur, desto mehr lernt
+  ein Mitglied daraus.
+- **Steuererhöhung:** Glück sinkt 3 Tage je nach Gier, Steuerflucht lohnt mehr, Befürworter
+  verlieren Beliebtheit. **Bestechung:** gierige Besitzer kaufen Stimmen gegen
+  Steuererhöhung oder Umweltauflage; die bestochene Person lügt in der Begründung.
+  Fliegt es auf, folgen Rücktritt und Strafverfahren.
+- **Leere Kasse:** Kredit bis 10 Tagesausgaben, danach Kürzungen in der Reihenfolge
+  Forschung (halbiert), Kultur (Glück −2), Krankenhaus (halbe Versorgung), je 5 % weniger
+  Ausgaben. Eine frische Kürzung führt zum Protest.
+- Reiter **Politik** in der Stadtlage (auch über „Politik ansehen“ am Rathaus): Rat mit
+  Gedanken, Überzeugungen und Wissen samt echtem Wert, Anträge mit allen Stimmen,
+  Richtungen der Wähler. `GET /api/politik` liefert dieselben Daten.
 
 **Verkehr**
 - Wer höchstens 4 Häuserblocks von der Arbeit entfernt wohnt, geht zu Fuß.
@@ -414,6 +452,7 @@ mehrere Städte über die Einrichtungsseite laufen.
 | `HISTORIE_TAGE` | `300` | Länge des gespeicherten Verlaufs |
 | `ZEITRAFFER` | `1` | beschleunigt die gesamte Simulation (z. B. `60` zum Ausprobieren) |
 | `WIRTSCHAFT` | `kapitalismus` | Wirtschaftssystem: `kapitalismus`, `planwirtschaft`, `kommunismus`, `grundeinkommen` (gilt ab der Gründung; ein Spielstand behält sein System) |
+| `STEUERSATZ` | `10` | Einkommensteuer zum Start in % (Kapitalismus und Grundeinkommen, 0–60, Schritte von 5); danach entscheidet der Stadtrat |
 | `TEST_TEMPO` | `an` | Schalter x1 bis x100.000 in der Ansicht (nur zum Testen, `aus` blendet ihn aus) |
 | `ZU_FUSS_BLOECKE` | `4` | bis zu dieser Entfernung wird zu Fuß gegangen |
 | `TRAM_SCHWELLE` | `30` | Autopendler je Tag zwischen zwei Vierteln, ab denen eine Straßenbahn gebaut wird |
@@ -458,7 +497,7 @@ ab und pusht sie in ein Ergebnis-Repository – die Webseite dafür entsteht sep
 
 | Datei | Inhalt |
 |---|---|
-| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Lebensphasen, Einwohnerleben (Geburten, Paare, Freunde), Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung, Wirtschaft (System und Kennzahlen des letzten Tages), Katastrophen (Stufe und Messwert je Art, Kranke), Kriminalität (bekannte Taten, Aufklärung, Sicherheit je Viertel) |
+| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Lebensphasen, Einwohnerleben (Geburten, Paare, Freunde), Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung, Wirtschaft (System und Kennzahlen des letzten Tages), Katastrophen (Stufe und Messwert je Art, Kranke), Kriminalität (bekannte Taten, Aufklärung, Sicherheit je Viertel), Politik (Rat, Bürgermeister, Steuern, Gesetze, Kürzung) |
 | `stadt_historie.json` | ein Eintrag je Tag (bis zu 300): `tag`, `datum`, `jahr`, `einwohner`, `zufriedenheit`, `luft`, `emission_t`, `arbeitslose`, `zuzuege`, `tode`, `geburten`, `auswanderer`, `paare`, `ehen`, `phasen`, `freunde`, `haeuser`, `mehrfamilienhaeuser`, `hochhaeuser`, `fabriken`, `bebauung`, `tramlinien`, `fuss`, `auto`, `bahn`, `wirtschaft` (Kennzahlen des Tages), `kranke`, `katastrophen` (laufende), `taten` (bekannt), `aufgeklaert`, `verurteilt`, `proteste`, `streiks` |
 | `stadt_ereignisse.json` | die letzten 50 Ereignisse mit Kategorie (`kat`) und anklickbarer Person oder Gebäude |
 | `stadt_karte.svg` | Grundriss der Stadt von oben (Straßen, Gebäude nach Art, Gleise, Haltestellen) |
@@ -521,6 +560,7 @@ src/sim/social.rs            Beziehungen: Nähe, Treffen, Freundschaften, Partne
 src/sim/economy.rs           Wirtschaft: Taler, vier Systeme, Löhne, Mieten, Steuern, Plan, 12 Kennzahlen
 src/sim/disaster.rs          Katastrophen (Vorwarnung, Ausbruch, Abklingen), Krankheit, Gegenmaßnahmen
 src/sim/crime.rs             Gesetze und Kriminalität: Not, Gier, Taten, Entdeckung, Urteile, Superheld, Protest, Streik
+src/sim/politics.rs          Politik: Stadtrat, Wahlen, Überzeugungen, Wissen mit Fehlern, Anträge, Steuern, Kürzungen
 src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
 src/sim/tempo.rs             Test-Tempo x1 bis x100.000 (nur zum Testen)
 src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser

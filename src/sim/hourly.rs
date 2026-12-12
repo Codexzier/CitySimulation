@@ -105,6 +105,7 @@ impl Simulation {
         h += self.disaster_happiness(r);
         // Opfer, Haft, Sozialdienst
         h += self.crime_happiness(r);
+        h += self.politics_happiness(r);
         if r.w {
             h += fx(Ziel::GlueckFrauen);
         }
@@ -239,6 +240,7 @@ impl Simulation {
         self.economy_day();
         self.disaster_day();
         self.crime_day();
+        self.politics_day();
         let krimi = self.crime.tage.last().cloned().unwrap_or_default();
         let kranke = self.residents.values().filter(|r| self.is_sick(r)).count();
         let katastrophen: Vec<_> = super::disaster::ARTEN

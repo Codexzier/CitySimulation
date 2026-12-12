@@ -269,6 +269,7 @@ impl Simulation {
                 || r.modus != Some(TravelMode::Auto)
                 || r.pendel < 40.0
                 || !self.rng.chance(0.12)
+                || self.politics.is_member(rid)
             {
                 continue;
             }

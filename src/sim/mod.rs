@@ -16,6 +16,7 @@ pub mod life;
 pub mod model;
 pub mod names;
 pub mod paths;
+pub mod politics;
 pub mod population;
 pub mod research;
 pub mod routine;
@@ -109,6 +110,8 @@ pub struct Simulation {
     pub disasters: disaster::Disasters,
     /// Gesetze und Kriminalität (B7)
     pub crime: crime::Crime,
+    /// Stadtrat, Wahlen, Steuern und Gesetze (B7)
+    pub politics: politics::Politics,
 
     pub seed: u32,
     pub rng: Rng,
@@ -178,6 +181,7 @@ impl Simulation {
             economy: economy::Economy::new(cfg.wirtschaft),
             disasters: disaster::Disasters::default(),
             crime: crime::Crime::default(),
+            politics: politics::Politics::new(cfg.start_steuer),
             seed: 0,
             rng,
             blocks: cfg.stadt_bloecke,
@@ -288,6 +292,7 @@ impl Simulation {
         self.social = social::Social::default();
         self.disasters = disaster::Disasters::default();
         self.crime = crime::Crime::default();
+        self.politics = politics::Politics::new(self.cfg.start_steuer);
         populate(self);
         self.life.hoechstzahl = self.residents.len();
         self.life.hoechst_t = 0.0;
@@ -296,6 +301,8 @@ impl Simulation {
         for rid in self.residents.keys().copied().collect::<Vec<_>>() {
             self.assign_education(rid);
         }
+        // erster Stadtrat (ab 20 Einwohnern)
+        self.start_politics();
         // Bauernhöfe für 1/5 der Einwohner, Lager zum Start gefüllt
         self.start_supply();
         // Wirtschaft: Kasse, Preise und Gebäudezustand der neuen Stadt

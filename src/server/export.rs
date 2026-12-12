@@ -206,6 +206,7 @@ pub fn export_files(sim: &Simulation) -> Vec<(&'static str, String)> {
         "wirtschaft": st["wirtschaft"],
         "katastrophen": st["katastrophen"],
         "kriminalitaet": st["kriminalitaet"],
+        "politik": st["politik"],
     });
     let historie = json!({
         "stadt": sim.cfg.stadt_name,

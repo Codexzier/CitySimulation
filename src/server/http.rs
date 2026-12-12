@@ -62,6 +62,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/forschung/wahl", post(forschung_wahl))
         .route("/api/tempo", get(tempo).post(tempo_wahl))
         .route("/api/ereignisse", get(ereignisse))
+        .route("/api/politik", get(politik))
         .route("/export/{name}", get(export_file))
         .fallback(fallback)
         .with_state(state)
@@ -317,6 +318,14 @@ async fn ereignisse(
     };
     let n = q.n.unwrap_or(200).clamp(1, crate::sim::NEWS_MAX);
     match with_sim(&st, move |sim| to_json(&sim.event_log(kat, n))).await {
+        Some(b) => send_json(&headers, StatusCode::OK, b),
+        None => internal_error(),
+    }
+}
+
+/// Politik: Stadtrat mit Wissen und Überzeugungen, Anträge mit Stimmen und Gründen.
+async fn politik(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    match with_sim(&st, |sim| to_json(&sim.politics_view())).await {
         Some(b) => send_json(&headers, StatusCode::OK, b),
         None => internal_error(),
     }

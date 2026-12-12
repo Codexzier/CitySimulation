@@ -8,7 +8,8 @@
 //! eine neue Lebensdauer (Restleben bleibt) und Bekannte im Viertel. Gebäude speichern
 //! Katalogschlüssel und Variante statt Modellpfad (siehe `catalog::migrate`).
 //! `wirtschaft` (ab M4) hält System, Kasse, Preisniveau und Gebäudezustand,
-//! `katastrophen` (ab M5) die Stufen der vier Katastrophen.
+//! `katastrophen` (ab M5) die Stufen der vier Katastrophen, `kriminalitaet` Akten
+//! und `politik` Stadtrat, Steuern, Gesetze und Anträge.
 
 use super::crime::Crime;
 use super::disaster::Disasters;
@@ -82,6 +83,10 @@ pub struct SavedState {
     /// Kriminalität: Akten, offene Fälle, Sicherheit je Viertel (ab M5)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kriminalitaet: Option<Crime>,
+    /// Politik: Stadtrat, Steuern, Gesetze, Anträge (ab M5); ältere Stände wählen
+    /// beim nächsten Tagesabschluss
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub politik: Option<super::politics::Politics>,
 }
 
 fn matrix_ok(m: &[Vec<f64>]) -> bool {
@@ -135,6 +140,7 @@ impl Simulation {
             wirtschaft: Some(self.economy.clone()),
             katastrophen: Some(self.disasters.clone()),
             kriminalitaet: Some(self.crime.clone()),
+            politik: Some(self.politics.clone()),
         }
     }
 
@@ -212,6 +218,9 @@ impl Simulation {
         }
         self.disasters = s.katastrophen.unwrap_or_default();
         self.crime = s.kriminalitaet.unwrap_or_default();
+        self.politics = s
+            .politik
+            .unwrap_or_else(|| super::politics::Politics::new(self.cfg.start_steuer));
         self.world.version += 1;
         self.init_runtime();
         match s.wetter {

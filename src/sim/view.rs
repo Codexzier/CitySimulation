@@ -334,6 +334,20 @@ impl Simulation {
             (true, Some(TravelMode::Bahn)) => "Bahn",
             _ => "–",
         };
+        let w = self
+            .politics
+            .member(r.id)
+            .map_or_else(|| self.werte(r), |m| m.werte);
+        let ueberzeugungen = json!({
+            "richtung": w.richtung().name(),
+            "werte": super::politics::WERTE_NAMEN.iter().zip(w.arr()).map(|(n, v)| json!({"name": n, "wert": (v * 100.0).round()})).collect::<Vec<_>>(),
+            "sturheit": w.sturheit,
+        });
+        let rat = self.politics.member(r.id).map(|m| json!({
+            "rolle": if m.buergermeister { if r.w { "Bürgermeisterin" } else { "Bürgermeister" } } else { "Ratsmitglied" },
+            "beliebtheit": m.beliebtheit.round(),
+            "gedanke": m.gedanke,
+        }));
         Some(json!({
             "typ": "person",
             "id": r.id,
@@ -378,6 +392,8 @@ impl Simulation {
                 })
             }),
             "superheld": self.crime.held == Some(r.id),
+            "ueberzeugungen": ueberzeugungen,
+            "rat": rat,
         }))
     }
 }

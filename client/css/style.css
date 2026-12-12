@@ -429,3 +429,29 @@ ul.personen { list-style: none; padding: 0; margin: 0; }
 @media (max-width: 700px) {
   .zweispaltig { grid-template-columns: 1fr; }
 }
+
+/* Stadtlage: Politik */
+.ratliste { display: grid; gap: 6px; }
+.ratkarte { background: var(--surface-2); border-radius: 8px; padding: 6px 12px; }
+.ratkarte summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.ratkarte .rolle { color: var(--text-2); font-size: 12.5px; }
+.ratkarte .gedanke { color: var(--muted); font-style: italic; font-size: 12.5px; }
+.ratkarte h4 { margin: 8px 0 4px; font-size: 12.5px; color: var(--text-2); font-weight: 600; }
+table.wissen { border-collapse: collapse; font-size: 12px; width: 100%; }
+table.wissen th, table.wissen td { text-align: left; padding: 2px 6px 2px 0; vertical-align: top; }
+table.wissen thead th { color: var(--muted); font-weight: 500; }
+table.wissen td.echt { color: var(--text-2); }
+.antraege { list-style: none; margin: 0; padding: 0; }
+.antrag { border-top: 1px solid var(--border, rgba(255,255,255,0.08)); padding: 8px 0; }
+.antragkopf { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.antragkopf .wann { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.antrag .sub { margin: 2px 0; }
+.stimmen { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
+.stimmen li.ja::marker { content: '+ '; color: var(--good, #4caf50); }
+.stimmen li.nein::marker { content: '− '; color: var(--serious, #e57373); }
+.bestochen { color: var(--critical, #e53935); }
+.bilanz { margin: 4px 0 0; font-size: 12.5px; color: var(--text-2); }
+.balken.richtungen { max-width: 520px; }
+.ratkarte .zweispaltig { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.ratkarte .zweispaltig .balken .zeile { grid-template-columns: 110px 1fr 32px; }
+table.wissen td:nth-child(4) { white-space: nowrap; }

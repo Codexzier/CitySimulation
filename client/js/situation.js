@@ -1,7 +1,8 @@
 // Stadtlage: Kachel in der Kopfleiste und Fenster mit Ereignislog (filterbar nach
 // Kategorie), Katastrophen (Stufe, Messwert, Gegenmaßnahme, Gesundheit) und
-// Kriminalität (bekannte Taten, Aufklärung, Dunkelziffer, Sicherheit je Viertel).
-// Ereignisse kommen aus /api/ereignisse, alles andere aus stats.
+// Kriminalität (bekannte Taten, Aufklärung, Dunkelziffer, Sicherheit je Viertel) und
+// Politik (Stadtrat mit Wissen und Überzeugungen, Anträge mit Stimmen und Gründen).
+// Ereignisse kommen aus /api/ereignisse, Politik aus /api/politik, alles andere aus stats.
 import { fmt, fmt1, escapeHtml } from './util.js';
 import { lineChart } from './charts.js';
 
@@ -11,6 +12,7 @@ const REITER = [
   ['ereignisse', 'Ereignisse'],
   ['katastrophen', 'Katastrophen'],
   ['kriminalitaet', 'Kriminalität'],
+  ['politik', 'Politik'],
 ];
 
 const STUFE = {
@@ -67,7 +69,7 @@ export class SituationPanel {
     if (open) {
       this.render();
       this.load();
-      this.timer = setInterval(() => this.tab === 'ereignisse' && this.load(), 5000);
+      this.timer = setInterval(() => (this.tab === 'ereignisse' || this.tab === 'politik') && this.load(), 5000);
     }
   }
 
@@ -75,17 +77,30 @@ export class SituationPanel {
     this.tab = tab;
     if (!this.open) this.toggle(true);
     else this.render();
-    if (tab === 'ereignisse') this.load();
+    if (tab === 'ereignisse' || tab === 'politik') this.load();
   }
 
   async load() {
-    if (!this.open || this.tab !== 'ereignisse') return;
+    if (!this.open) return;
+    if (this.tab === 'politik') return this.loadPolitics();
+    if (this.tab !== 'ereignisse') return;
     try {
       const q = this.kat ? `?kat=${encodeURIComponent(this.kat)}&n=200` : '?n=200';
       const res = await fetch(`api/ereignisse${q}`);
       if (!res.ok) return;
       this.log = await res.json();
       this.render();
+    } catch {
+      // nächster Versuch beim nächsten Takt
+    }
+  }
+
+  async loadPolitics() {
+    try {
+      const res = await fetch('api/politik');
+      if (!res.ok) return;
+      this.politik = await res.json();
+      if (this.tab === 'politik') this.render();
     } catch {
       // nächster Versuch beim nächsten Takt
     }
@@ -111,7 +126,7 @@ export class SituationPanel {
       wert.className = 'wert';
     }
     sub.textContent = warn.length && !laufend.length ? warn.map((l) => l.name).join(', ') : `${fmt1(k.kranke_prozent)} % krank`;
-    if (this.open && this.tab !== 'ereignisse') this.render();
+    if (this.open && this.tab !== 'ereignisse' && this.tab !== 'politik') this.render();
   }
 
   onHistory() {
@@ -128,6 +143,7 @@ export class SituationPanel {
     const el = $('lageInhalt');
     if (this.tab === 'ereignisse') this.renderLog(el);
     else if (this.tab === 'kriminalitaet') this.renderCrime(el);
+    else if (this.tab === 'politik') this.renderPolitics(el);
     else this.renderDisasters(el);
   }
 
@@ -223,5 +239,57 @@ export class SituationPanel {
     const pts = tage.filter((d) => d.kranke !== undefined).map((d) => ({ x: d.tag, y: d.kranke, label: `Tag ${d.tag}` }));
     if (pts.length > 1) lineChart($('chartKranke'), pts, { unit: 'Kranke', min: 0, width: 760, height: 130, axisLabel: (x) => `Tag ${fmt(x)}` });
     else $('chartKranke').innerHTML = '<p class="leer">Der Verlauf beginnt nach dem ersten Tag.</p>';
+  }
+
+  renderPolitics(el) {
+    const p = this.politik;
+    if (!p) {
+      el.innerHTML = '<p class="leer">Politik wird geladen …</p>';
+      return;
+    }
+    if (!p.aktiv) {
+      el.innerHTML = `<p class="leer">Noch kein Stadtrat: Er wird ab ${fmt(p.abEinwohner)} Einwohnern gewählt.</p>`;
+      return;
+    }
+    const person = (id, name) => `<button type="button" class="link" data-person="${id}">${escapeHtml(name)}</button>`;
+    const bm = p.rat.find((m) => m.rolle !== 'Ratsmitglied');
+    const steuer = p.steuern
+      ? `${fmt(p.steuern.einkommen)} %${p.steuern.unternehmen !== null && p.steuern.unternehmen !== undefined ? ` · Unternehmen ${fmt(p.steuern.unternehmen)} %` : ''}`
+      : 'keine';
+    const g = p.gesetze;
+    const gesetze = [g.umweltauflage ? 'Umweltauflage für Fabriken' : 'keine Umweltauflage', g.polizeiExtra ? `${g.polizeiExtra} Wachen nach Beschluss` : ''].filter(Boolean).join(' · ');
+    const w = p.letzteWahl;
+    const wahl = w ? `${w.art === 'frei' ? `${fmt(w.waehler)} Wähler` : escapeHtml(w.art)} an Tag ${fmt(w.tag)}` : '';
+    const rat = p.rat.map((m) => {
+      const werte = m.werte.map((x) => `<div class="zeile"><span>${escapeHtml(x.name)}</span><div class="meter"><span style="width:${x.wert}%"></span></div><b>${fmt(x.wert)}</b></div>`).join('');
+      const wissen = m.wissen.map((x) => `<tr><th scope="row">${escapeHtml(x.name)}</th><td>${escapeHtml(x.text)}</td><td>${escapeHtml(x.quelle)} <small>(${fmt(x.glaubwuerdigkeit)})</small></td><td>vor ${fmt(x.alterTage)} T.</td><td class="echt">${escapeHtml(x.echt)}</td></tr>`).join('');
+      return `<details class="ratkarte"><summary><b>${person(m.id, m.name)}</b> <span class="rolle">${escapeHtml(m.rolle)} · ${escapeHtml(m.richtung)} · Beliebtheit ${fmt(m.beliebtheit)}</span><span class="gedanke">„${escapeHtml(m.gedanke || '…')}“</span></summary>
+        <div class="zweispaltig"><div><h4>Überzeugungen (Sturheit ${fmt(m.sturheit)})</h4><div class="balken">${werte}</div></div>
+        <div><h4>Wissen (Fehler bis ±${fmt(m.fehlerProzent)} %)</h4><table class="wissen"><thead><tr><th>Größe</th><th>glaubt</th><th>Quelle</th><th>Alter</th><th>tatsächlich</th></tr></thead><tbody>${wissen}</tbody></table></div></div></details>`;
+    }).join('');
+    const antraege = p.antraege.map((a) => {
+      const stimmen = a.stimmen.map((s) => `<li class="${s.ja ? 'ja' : 'nein'}">${person(s.id, s.name)}: ${escapeHtml(s.grund)}${s.bestochen ? ' <b class="bestochen">bestochen, aufgeflogen</b>' : ''}</li>`).join('');
+      const buerger = a.buerger ? ` · Bürgerentscheid ${fmt(a.buerger.ja)}:${fmt(a.buerger.nein)}` : '';
+      return `<li class="antrag"><div class="antragkopf"><span class="wann">Tag ${a.tag} · ${a.uhr}</span><b>${escapeHtml(a.vorhaben)}</b><span class="status ${a.angenommen ? 'good' : 'serious'}"><b>${a.angenommen ? 'angenommen' : 'abgelehnt'}</b></span><span>${a.ja}:${a.nein} (${escapeHtml(a.mehrheit)})${buerger}</span></div>
+        <p class="sub">Anlass: ${escapeHtml(a.anlass)} · Antrag von ${person(a.von, a.vonName)} · tatsächlich: ${escapeHtml(a.echt)}</p>
+        <ul class="stimmen">${stimmen}</ul>${a.bilanz ? `<p class="bilanz">${escapeHtml(a.bilanz)}</p>` : ''}</li>`;
+    }).join('');
+    const richtungen = Object.entries(p.richtungen);
+    const maxR = Math.max(1, ...richtungen.map((r) => r[1]));
+    const verteilung = richtungen.map(([n, v]) => `<div class="zeile"><span>${escapeHtml(n)}</span><div class="meter"><span style="width:${(v / maxR) * 100}%"></span></div><b>${fmt(v)}</b></div>`).join('');
+    el.innerHTML = `<div class="leitwerte">
+        <div class="leitwert"><span class="label">${escapeHtml(bm?.rolle || 'Bürgermeister')}</span><span class="wert">${bm ? person(bm.id, bm.name) : '–'}</span><span class="sub">${escapeHtml(bm?.richtung || '')}</span></div>
+        <div class="leitwert"><span class="label">Einkommensteuer</span><span class="wert">${steuer}</span><span class="sub">${p.steuern ? 'Stadtrat entscheidet' : 'Stadt zahlt direkt'}</span></div>
+        <div class="leitwert"><span class="label">Strafmaß</span><span class="wert">${fmt(g.strafmass)} von 3</span><span class="sub">${escapeHtml(gesetze)}</span></div>
+        <div class="leitwert"><span class="label">Kasse</span><span class="wert">${escapeHtml(p.kasse)}</span><span class="sub">Kredit bis ${escapeHtml(p.kreditGrenze)} · Kürzung: ${escapeHtml(p.kuerzung.bereiche)}</span></div>
+        <div class="leitwert"><span class="label">Nächste Wahl</span><span class="wert">Tag ${fmt(p.naechsteWahl)}</span><span class="sub">${wahl}</span></div>
+        <div class="leitwert"><span class="label">Quellen</span><span class="wert">${4 + (p.quellen.medien ? 1 : 0) + (p.quellen.sozialeMedien ? 1 : 0)}</span><span class="sub">${['Statistikamt, Berater, Beschwerden, Freunde', p.quellen.medien ? 'Medien' : '', p.quellen.sozialeMedien ? 'Soziale Medien' : ''].filter(Boolean).join(', ')}${p.buergerentscheid ? ' · Bürgerentscheid' : ''}</span></div>
+      </div>
+      ${p.warnungen.length ? `<p class="held">Offene Vorwarnung vor dem Rat: ${escapeHtml(p.warnungen.join(', '))}</p>` : ''}
+      <h3>Stadtrat (${fmt(p.rat.length)} Sitze)</h3>
+      <div class="ratliste">${rat}</div>
+      <h3>Richtungen der Wähler</h3><div class="balken richtungen">${verteilung}</div>
+      <h3>Anträge</h3>
+      ${antraege ? `<ol class="antraege">${antraege}</ol>` : '<p class="leer">Noch keine Anträge.</p>'}`;
   }
 }

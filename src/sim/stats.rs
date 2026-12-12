@@ -114,6 +114,8 @@ pub struct Stats {
     pub wirtschaft: WirtschaftStats,
     pub katastrophen: crate::sim::disaster::DisasterStats,
     pub kriminalitaet: crate::sim::crime::CrimeStats,
+    /// Kurzfassung der Politik (Rat, Steuern, Gesetze)
+    pub politik: serde_json::Value,
 }
 
 /// Wirtschaftsansicht: System und die Kennzahlen des letzten Tages.
@@ -282,6 +284,7 @@ impl Simulation {
             },
             katastrophen: self.disaster_stats(),
             kriminalitaet: self.crime_stats(),
+            politik: self.politics_summary(),
         }
     }
 }

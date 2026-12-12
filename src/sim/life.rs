@@ -112,6 +112,7 @@ impl Simulation {
             gleich,
             gesetzestreue,
             gier,
+            werte: None,
         }
     }
 
@@ -156,6 +157,7 @@ impl Simulation {
             gleich: self.rng.chance(0.07),
             gesetzestreue: MORAL_UNSET,
             gier: MORAL_UNSET,
+            werte: None,
         };
         // Gesetzestreue und Gier: Mittel der Eltern ± 10, zu 25 % eigene Prägung
         let (eigen_treue, eigen_gier) = self.random_moral();
@@ -194,6 +196,7 @@ impl Simulation {
             gleich: false,
             gesetzestreue: 70,
             gier: 40,
+            werte: None,
         })
     }
 
@@ -551,6 +554,10 @@ impl Simulation {
             self.set_age(&mut c, age);
             c.eltern = vec![a.id, b.id];
             c.gen = 2;
+            let w = self.inherit_werte(&c, &a, &b);
+            if let Some(e) = c.eig.as_mut() {
+                e.werte = Some(w);
+            }
             out[0].kinder.push(c.id);
             out[1].kinder.push(c.id);
             let geb = c.geb;
@@ -704,6 +711,8 @@ impl Simulation {
             self.announce(Kat::Stadt, "Die Universität hat eröffnet".into());
         }
         // Stellen: 1 Lehrkraft je 20 Schüler, 1 Dozent je 15 Studierende, Rathaus 8
+        // plus die Sitze im Stadtrat
+        let rat = self.politics.rat.len();
         let ids: Vec<(u32, String)> = self
             .buildings
             .values()
@@ -719,7 +728,7 @@ impl Simulation {
             let jobs = match key.as_str() {
                 SCHULE => (n.div_ceil(20)).max(2),
                 UNI => (n.div_ceil(15)).max(3),
-                _ => 8,
+                _ => 8 + rat,
             } as u32;
             if let Some(b) = self.buildings.get_mut(&id) {
                 b.jobs = jobs;
@@ -1108,6 +1117,10 @@ impl Simulation {
         let mut c = self.make_resident(female, eig, Some(ra.nn.clone()));
         c.eltern = vec![a, b];
         c.gen = ra.gen.max(rb.gen) + 1;
+        let w = self.inherit_werte(&c, &ra, &rb);
+        if let Some(e) = c.eig.as_mut() {
+            e.werte = Some(w);
+        }
         let cid = c.id;
         let now = self.sim_ms;
         for p in [a, b] {

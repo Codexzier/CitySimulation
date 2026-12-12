@@ -409,20 +409,22 @@ impl Simulation {
 
     /// Faktor auf die Forschung je System (Kapitalismus: Innovation, Plan: weniger).
     pub fn research_factor(&self) -> f64 {
-        match self.economy.system {
+        let sys = match self.economy.system {
             System::Kapitalismus => 1.15,
             System::Planwirtschaft => 0.9,
             _ => 1.0,
-        }
+        };
+        sys * self.cut_research_factor()
     }
 
     /// Faktor auf die Emission je System (Kapitalismus ohne Regulierung, Bedarfsbau sparsam).
     pub fn system_emission_factor(&self) -> f64 {
-        match self.economy.system {
+        let sys = match self.economy.system {
             System::Kapitalismus => 1.1,
             System::Grundeinkommen => 0.9,
             _ => 1.0,
-        }
+        };
+        sys * self.regulation_emission_factor()
     }
 
     /// Konjunktur im Kapitalismus (−1 bis 1), sonst 0.
@@ -822,7 +824,7 @@ impl Simulation {
                 * if self.on_strike(b) {
                     0.0
                 } else if b.kind == BuildingKind::Industrie {
-                    strom
+                    strom * self.regulation_output_factor()
                 } else {
                     1.0
                 };
@@ -1019,7 +1021,7 @@ impl Simulation {
         match sys {
             System::Kapitalismus => {
                 let gewinn = (v_privat - w_privat).max(0.0);
-                let steuer_u = 0.15 * gewinn;
+                let steuer_u = self.corporate_tax() * gewinn;
                 abgaben += steuer_u;
                 einnahmen += ertrag_stadt;
                 an_eigentuemer = gewinn - steuer_u + mieten;
@@ -1066,11 +1068,7 @@ impl Simulation {
             }
         }
         // Einkommensteuer
-        let steuer_satz = match sys {
-            System::Kapitalismus => 0.17,
-            System::Grundeinkommen => 0.10,
-            _ => 0.0,
-        };
+        let steuer_satz = self.income_tax();
         let steuerpflichtig = w_privat + w_stadt + w_dienst + an_eigentuemer + an_belegschaft;
         abgaben += steuer_satz * steuerpflichtig;
         einnahmen += abgaben;
@@ -1092,12 +1090,11 @@ impl Simulation {
             0.0
         };
         // Löhne der städtischen Betriebe stecken schon in `ertrag_stadt`
-        let ausgaben = w_dienst
-            + transfer
-            + subvention
-            + INFRASTRUKTUR * einwohner * p
-            + unterhalt
-            + self.economy.bau.kosten;
+        // Kürzungen (Politik, P3) sparen je Stufe 5 % der laufenden Ausgaben
+        let ausgaben =
+            (w_dienst + transfer + subvention + INFRASTRUKTUR * einwohner * p + unterhalt)
+                * self.cut_spending_factor()
+                + self.economy.bau.kosten;
         let saldo = einnahmen - ausgaben;
         let kasse = self.economy.kasse + if apply { saldo } else { 0.0 };
 

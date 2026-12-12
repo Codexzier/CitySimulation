@@ -234,7 +234,7 @@ impl Crime {
         self.akten.get(&rid)
     }
 
-    fn count(&mut self, f: impl Fn(&mut CrimeDay)) {
+    pub(crate) fn count(&mut self, f: impl Fn(&mut CrimeDay)) {
         f(&mut self.heute);
         f(&mut self.gesamt);
     }
@@ -310,7 +310,7 @@ impl Simulation {
                 POLIZEI_EINWOHNER * besetzt.clamp(0.25, 1.0)
             })
             .sum();
-        (plaetze / pop).min(1.0)
+        (plaetze / pop).min(self.police_cap())
     }
 
     /// Gerichtswesen erforscht: Täter werden verurteilt statt nur ermahnt.
@@ -389,7 +389,9 @@ impl Simulation {
     /// Angst vor Entdeckung: Polizei (bis 20, Einsatzleitstelle +25 %) + Strafe.
     pub fn fear(&self, art: Delikt, polizei: f64, gericht: bool) -> f64 {
         let einsatz = 1.0 + self.effect(Ziel::Einsatz).max(0.0);
-        (POLIZEI_ANGST * polizei * einsatz).min(30.0) + art.abschreckung(gericht)
+        (POLIZEI_ANGST * polizei * einsatz).min(30.0)
+            + art.abschreckung(gericht)
+            + self.penalty_deterrence(gericht)
     }
 
     /// Versuchungen eines Einwohners: je mögliche Tat Motiv und Schwelle
@@ -441,7 +443,8 @@ impl Simulation {
             && (f64::from(r.einkommen) >= 1.5 * median
                 || tr.ehrgeiz >= super::economy::EIGENTUEMER_AB)
         {
-            add(Delikt::Steuerflucht, gier);
+            // höhere Steuern, mehr Steuerflucht (P4)
+            add(Delikt::Steuerflucht, gier * (0.6 + 2.0 * self.income_tax()));
         }
         let schwarz = if knapp {
             not.max(gier * 0.7)
@@ -969,11 +972,6 @@ impl Simulation {
         }
     }
 
-    /// Weitere Protestanlässe aus anderen Bausteinen (Politik: Kürzungen, Steuern).
-    pub(crate) fn pending_protest_topic(&self) -> Option<Thema> {
-        None
-    }
-
     // ------------------------------------------------------------------ Anzeige
     pub fn crime_stats(&self) -> CrimeStats {
         let now = self.sim_ms;
@@ -1151,6 +1149,18 @@ mod tests {
             assert_eq!(before, 20.0 + 3.0);
             assert_eq!(s.fear(Delikt::Diebstahl, 1.0, false), 25.0 + 3.0);
         }
+
+        #[test]
+        fn harsher_penalties_deter_more_with_a_court() {
+            let mut s = sim(2);
+            let (mit, ohne) = (
+                s.fear(Delikt::Einbruch, 0.0, true),
+                s.fear(Delikt::Einbruch, 0.0, false),
+            );
+            s.politics.strafmass = 2;
+            assert_eq!(s.fear(Delikt::Einbruch, 0.0, true), mit + 10.0);
+            assert_eq!(s.fear(Delikt::Einbruch, 0.0, false), ohne + 4.0);
+        }
     }
 
     mod temptations {
@@ -1250,6 +1260,17 @@ mod tests {
             assert_eq!(s.count_key("polizei"), 1);
             // auch unbesetzt wirkt eine Wache zu einem Viertel: 375 Plätze > 58 Einwohner
             assert_eq!(s.police_coverage(), 1.0);
+        }
+
+        #[test]
+        fn council_stations_raise_the_cap() {
+            let mut s = sim(5);
+            for _ in 0..50 {
+                s.spawn_resident(0.0);
+            }
+            s.plan_police();
+            s.politics.polizei_extra = 2;
+            assert_eq!(s.police_coverage(), 1.5);
         }
     }
 

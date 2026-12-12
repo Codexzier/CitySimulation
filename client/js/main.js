@@ -64,6 +64,7 @@ const situation = new SituationPanel({
   onBuilding: (id) => openInfo('gebaeude', id, true),
 });
 ui.onResearch = () => research.toggle(true);
+ui.onPolitics = () => situation.show('politik');
 ui.onTempo = async (faktor) => {
   try {
     const res = await fetch('api/tempo', {

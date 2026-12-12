@@ -312,7 +312,7 @@ pub struct DisasterStats {
 }
 
 /// Zahl mit einer Nachkommastelle und deutschem Komma.
-fn dez(v: f64) -> String {
+pub(crate) fn dez(v: f64) -> String {
     format!("{v:.1}").replace('.', ",")
 }
 
@@ -414,7 +414,7 @@ impl Simulation {
                 KRANKENHAUS_EINWOHNER * besetzt.clamp(0.25, 1.0)
             })
             .sum();
-        (plaetze / pop).min(1.0)
+        (plaetze / pop * self.cut_health_factor()).min(1.0)
     }
 
     pub fn is_sick(&self, r: &Resident) -> bool {
@@ -547,7 +547,7 @@ impl Simulation {
     }
 
     /// Die Stadt reagiert auf eine Vorwarnung mit der Gegenmaßnahme, sofern sie
-    /// freigeschaltet ist und fehlt (später entscheidet der Stadtrat).
+    /// freigeschaltet ist und fehlt; gibt es einen Stadtrat, entscheidet er.
     pub(crate) fn react_to_warning(&mut self, art: Art) {
         if art == Art::Hungersnot && !self.supply.notfall {
             // Notfallplan: mehr Bauern, bis das Lager wieder gefüllt ist
@@ -569,13 +569,7 @@ impl Simulation {
     /// Baut die Gegenmaßnahme; `true`, wenn ein Gebäude entstanden ist.
     pub(crate) fn build_countermeasure(&mut self, art: Art) -> bool {
         let key = art.gegenmassnahme();
-        let unlocked = match art {
-            Art::Hungersnot => true,
-            Art::Stromausfall => self.research.has("I3"),
-            Art::Verschmutzung => self.research.has("U1"),
-            Art::Pandemie => self.research.has("M1"),
-        };
-        if !unlocked || self.protection(art) >= 1.0 {
+        if !self.countermeasure_needed(art) {
             return false;
         }
         let bid = if art == Art::Hungersnot {
@@ -596,9 +590,14 @@ impl Simulation {
         false
     }
 
-    /// Bis zur Politik (B7c) entscheidet niemand: die Stadt baut sofort.
-    pub(crate) fn politics_decides(&mut self, _art: Art) -> bool {
-        false
+    /// Ist die Gegenmaßnahme erforscht? (Lager gibt es immer)
+    pub fn countermeasure_unlocked(&self, art: Art) -> bool {
+        match art {
+            Art::Hungersnot => true,
+            Art::Stromausfall => self.research.has("I3"),
+            Art::Verschmutzung => self.research.has("U1"),
+            Art::Pandemie => self.research.has("M1"),
+        }
     }
 
     /// Tagesabschluss: Gesundheit und Auswanderung wegen Verschmutzung.

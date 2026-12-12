@@ -371,6 +371,9 @@ export class UI {
       if (a?.vorstrafeBis) akte.push(`vorbestraft bis Tag ${fmt(a.vorstrafeBis)}`);
       if (a?.opfer) akte.push('Opfer einer Straftat');
       html += row('Besonderes', akte.length ? akte.join(' · ') : null);
+      if (info.rat) html += row('Stadtrat', `${escapeHtml(info.rat.rolle)} · Beliebtheit ${fmt(info.rat.beliebtheit)}${info.rat.gedanke ? ` · denkt: „${escapeHtml(info.rat.gedanke)}“` : ''}`);
+      const u = info.ueberzeugungen;
+      if (u) html += row('Überzeugungen', `${escapeHtml(u.richtung)} · ${u.werte.map((w) => `${escapeHtml(w.name)} ${fmt(w.wert)}`).join(' · ')} · Sturheit ${fmt(u.sturheit)}`);
       html += '</dl>';
       html += '<button id="followBtn" class="knopf">Folgen</button>';
     } else if (info.typ === 'gebaeude') {
@@ -391,6 +394,7 @@ export class UI {
       html += row('Zustand', info.zustand !== undefined ? `${fmt(info.zustand)} %${info.zustand <= 30 ? ' (wird bald ersetzt)' : ''}` : null);
       html += '</dl>';
       if (info.schluessel === 'forschungszentrum') html += '<button id="forschungOeffnen" class="knopf primaer">Forschungsweg wählen</button>';
+      if (info.schluessel === 'rathaus') html += '<button id="politikOeffnen" class="knopf primaer">Politik ansehen</button>';
       if (info.personen?.length) html += `<h3>${info.art === 'Wohngebäude' ? 'Bewohner' : 'Belegschaft'}</h3><ul class="personen">${info.personen.map((p) => this.personRow(p)).join('')}</ul>`;
     } else if (info.typ === 'fahrzeug') {
       html += `<h2>${escapeHtml(info.titel)}</h2><p class="untertitel">${escapeHtml(info.linie)} · Zug ${info.fahrzeug} von ${info.fahrzeuge}</p><dl>`;
@@ -409,6 +413,7 @@ export class UI {
     box.querySelectorAll('button.person').forEach((b) => b.addEventListener('click', () => this.cb.onInfoPerson(Number(b.dataset.id))));
     $('followBtn')?.addEventListener('click', () => this.cb.onFollow(info.id));
     $('forschungOeffnen')?.addEventListener('click', () => this.onResearch?.());
+    $('politikOeffnen')?.addEventListener('click', () => this.onPolitics?.());
   }
 
   closeInfo() {
