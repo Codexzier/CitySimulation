@@ -44,7 +44,8 @@ pub const SCHULE: &str = "schule";
 pub const UNI: &str = "universitaet";
 pub const RATHAUS: &str = "rathaus";
 
-/// Ein ausgewanderter Einwohner, der auf die Folgestadt wartet (B8 gründet sie).
+/// Ein ausgewanderter Einwohner, der auf die Folgestadt wartet (siehe `migration`).
+/// Zeiten in der Simulationszeit der Herkunftsstadt.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Reisender {
     pub vn: String,
@@ -53,6 +54,20 @@ pub struct Reisender {
     pub geb: f64,
     pub tod: f64,
     pub eig: Option<Traits>,
+    /// Nummer in der Herkunftsstadt (für Partner und Eltern)
+    #[serde(default)]
+    pub id: u32,
+    /// Haushalt: wer zusammen ausgewandert ist, zieht zusammen ein
+    #[serde(default)]
+    pub gruppe: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partner: Option<u32>,
+    #[serde(default)]
+    pub stand: Familienstand,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub eltern: Vec<u32>,
+    #[serde(default)]
+    pub gen: u16,
 }
 
 /// Bestwerte für die Endauswertung.
@@ -1238,22 +1253,38 @@ impl Simulation {
     }
 
     /// Auswandern: die Personen verlassen die Stadt und warten als Reisende auf eine Folgestadt.
+    /// Ist die Obergrenze an Städten erreicht (`cfg.auswandern` aus), bleibt jeder, wo er ist.
     pub(crate) fn emigrate(&mut self, ids: &[u32]) {
+        if !self.cfg.auswandern {
+            return;
+        }
+        let gruppe = ids.first().copied().unwrap_or(0);
+        // erst alle erfassen: das Entfernen löst Partner- und Elternverbindungen
+        let mut leaving = Vec::new();
         for id in ids {
             let Some(r) = self.residents.get(id) else {
                 continue;
             };
-            self.life.reisende.push(Reisender {
+            leaving.push(Reisender {
                 vn: r.vn.clone(),
                 nn: r.nn.clone(),
                 w: r.w,
                 geb: r.geb,
                 tod: r.tod,
                 eig: r.eig,
+                id: r.id,
+                gruppe,
+                partner: r.partner.filter(|p| ids.contains(p)),
+                stand: r.stand,
+                eltern: r.eltern.clone(),
+                gen: r.gen,
             });
-            self.remove_resident(*id, false);
+        }
+        for r in leaving {
+            self.remove_resident(r.id, false);
             self.day_acc.auswanderer += 1;
             self.life.auswanderer_gesamt += 1;
+            self.life.reisende.push(r);
         }
         if !ids.is_empty() {
             self.push_news(

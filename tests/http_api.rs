@@ -8,6 +8,8 @@ use citysimulation::server::hub::Hub;
 use citysimulation::server::settings::{Einstellungen, RamBereich};
 use citysimulation::server::web::StaticFiles;
 use citysimulation::server::welt::Welt;
+use citysimulation::sim::life::Reisender;
+use citysimulation::sim::model::Familienstand;
 use citysimulation::sim::{FixedClock, Simulation};
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -578,6 +580,73 @@ async fn save_error_pauses_until_continue_succeeds() {
     let v = json(res).await;
     assert!(v["speicher"]["pausiert"].is_null());
     assert_eq!(v["spielstaende"].as_array().unwrap().len(), 1);
+}
+
+/// Kopiert die ersten Einwohner jeder Stadt als Reisende (ohne sie zu entfernen).
+fn send_travellers(welt: &Welt, je_stadt: usize) {
+    for s in welt.staedte() {
+        let mut sim = s.sim.lock().unwrap();
+        let neu: Vec<Reisender> = sim
+            .residents
+            .values()
+            .take(je_stadt)
+            .map(|r| Reisender {
+                vn: r.vn.clone(),
+                nn: r.nn.clone(),
+                w: r.w,
+                geb: r.geb,
+                tod: r.tod,
+                eig: r.eig,
+                id: r.id,
+                gruppe: r.id,
+                partner: None,
+                stand: Familienstand::default(),
+                eltern: Vec::new(),
+                gen: r.gen,
+            })
+            .collect();
+        sim.life.reisende.extend(neu);
+    }
+}
+
+#[tokio::test]
+async fn setup_founds_the_follow_up_city_after_confirmation() {
+    let a = setup_app("folgestadt");
+    post(&a, "/api/einrichtung/gruenden", ZWEI_STAEDTE).await;
+    let pw = r#"{"kennwort":"geheim"}"#;
+    let v = json(call(&a, "/api/einrichtung", &[]).await).await;
+    assert!(v["folgestadt"].is_null());
+    let res = post(&a, "/api/einrichtung/folgestadt", pw).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT, "noch niemand reist");
+    send_travellers(&a.welt, 30);
+    let v = json(call(&a, "/api/einrichtung", &[]).await).await;
+    let f = &v["folgestadt"];
+    assert_eq!(f["reisende"], 60);
+    assert_eq!(f["bereit"], true);
+    assert_eq!(f["herkunft"].as_array().unwrap().len(), 2);
+    assert!(f["vorschlag"]["name"].as_str().unwrap().starts_with("Neu-"));
+    let res = post(&a, "/api/einrichtung/folgestadt", r#"{"name":"Hafen"}"#).await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = post(
+        &a,
+        "/api/einrichtung/folgestadt",
+        r#"{"kennwort":"geheim","name":"Hafen","steuer":15}"#,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    let staedte = v["staedte"].as_array().unwrap();
+    assert_eq!(staedte.len(), 3);
+    assert_eq!(staedte[2]["name"], "Hafen");
+    assert_eq!(staedte[2]["einwohner"], 60);
+    assert!(v["folgestadt"].is_null());
+    assert_eq!(
+        v["spielstaende"].as_array().unwrap().len(),
+        2,
+        "gleich gesichert"
+    );
+    let res = call(&a, "/stadt/3/api/status", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
 }
 
 #[tokio::test]

@@ -184,7 +184,8 @@ kann beides dorthin legen:
   (Medizin) auch ohne Waise. Kinder machen Eltern glücklicher (+5 je Kind, höchstens +10).
 - Erwachsene Kinder suchen sich eine eigene Wohnung. Ist die Stadt an ihrer Höchstzahl
   (Höchstzahl aus der Speichergrenze bzw. Leistungsgrenze), wandern sie aus und warten auf eine
-  Folgestadt.
+  Folgestadt (siehe [Einrichtungsseite](#einrichtungsseite)). Laufen schon so viele Städte wie
+  die Obergrenze erlaubt, wandert niemand mehr aus; eine volle Stadt wächst dann nicht weiter.
 - Stirbt der letzte Einwohner, zeigt der Browser die **Endauswertung** (Eckdaten,
   Rekorde, Wendepunkt, Technologie; auch `GET /api/endauswertung` und
   `stadt_endauswertung.json`).
@@ -438,6 +439,13 @@ mehrere Städte über die Einrichtungsseite laufen.
   (50 bis Speichergrenze), Kartengröße und Startsteuer, dazu die Obergrenze aller Städte.
   Jede Stadt hat ihre eigene Karte und ist unter `/stadt/<nr>/` zu sehen; oben neben dem
   Namen schaltet eine Auswahl zwischen den Städten um.
+- **Folgestadt:** Ab 50 Reisenden (Auswanderer aller Städte) zeigt die Seite einen
+  Vorschlag zum Bestätigen: Name „Neu-<Herkunftsstadt>“, Wirtschaftsart der meisten
+  Reisenden, Startsteuer als Mittel der Herkunftsstädte (auf 5 % gerundet). Forschung, die
+  alle Herkunftsstädte haben, ist sofort fertig; jede andere Stufe bringt die Hälfte ihrer
+  Kosten als Vorrat mit. Die Reisenden behalten Alter, Lebenszeit, Eigenschaften, Partner
+  und Familie und ziehen als Haushalte ein; der Stadtrat wird gleich gewählt. Ist die
+  Obergrenze der Städte erreicht, nennt die Seite den Grund.
 - **Kennwort:** Vor dem ersten Start ist die Seite offen, danach braucht jede Änderung
   `ADMIN_KENNWORT`. Ohne gesetztes Kennwort bleibt sie offen und zeigt einen Hinweis.
   CPU, Speicher, Intervall und die Obergrenze (nur nach oben) sind jederzeit änderbar;
@@ -622,6 +630,7 @@ src/sim/catalog.rs           Gebäudekatalog: Schlüssel, Quader, Baukosten, Fun
 src/sim/supply.rs            Versorgung: Nahrung, Lager, Wasser, Abwasser, Strom, Müll
 src/sim/tech.rs              Technologiebaum: 83 Stufen, Querverknüpfungen, Kosten, Wirkungen
 src/sim/research.rs          Forschungszentrum, Forschungspunkte, Auswahl, freigeschaltete Gebäude
+src/sim/migration.rs         Folgestadt: Reisende übernehmen, Forschung zusammenführen
 src/sim/life.rs              Einwohnerleben: Eigenschaften, Lebensphasen, Haushalte, Schule, Ehe, Geburt, Adoption, Auswanderung, Endauswertung
 src/sim/social.rs            Beziehungen: Nähe, Treffen, Freundschaften, Partnerwahl
 src/sim/economy.rs           Wirtschaft: Taler, vier Systeme, Löhne, Mieten, Steuern, Plan, 12 Kennzahlen

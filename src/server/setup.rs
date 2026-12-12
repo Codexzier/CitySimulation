@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/einrichtung/fortsetzen", post(fortsetzen))
         .route("/api/einrichtung/laden", post(laden))
         .route("/api/einrichtung/neu", post(neu))
+        .route("/api/einrichtung/folgestadt", post(folgestadt))
 }
 
 fn now_ms() -> i64 {
@@ -63,6 +64,7 @@ pub fn setup_view(st: &AppState) -> Value {
         "spielstaende": list_saves(&welt.data_dir),
         "wirtschaften": wirtschaften,
         "apiSchluessel": welt.cfg.api_schluessel.is_some(),
+        "folgestadt": welt.folgestadt(),
     })
 }
 
@@ -247,6 +249,26 @@ async fn neu(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Res
     act(st, headers, body, |st, _| {
         st.welt
             .neu_beginnen(now_ms())
+            .map_err(|m| (StatusCode::INTERNAL_SERVER_ERROR, m))
+    })
+    .await
+}
+
+/// Folgestadt aus allen Reisenden gründen (Vorschlag oder geänderte Angaben).
+async fn folgestadt(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response<Body> {
+    act(st, headers, body, |st, body| {
+        let mut b = body.clone();
+        if let Some(o) = b.as_object_mut() {
+            o.remove("kennwort");
+        }
+        let wahl: crate::server::welt::FolgeWahl = serde_json::from_value(b)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Ungültige Angaben: {e}")))?;
+        st.welt
+            .folgestadt_gruenden(wahl)
+            .map_err(|m| (StatusCode::CONFLICT, m))?;
+        st.welt
+            .save(now_ms())
+            .map(|_| ())
             .map_err(|m| (StatusCode::INTERNAL_SERVER_ERROR, m))
     })
     .await

@@ -13,6 +13,7 @@ pub mod emotes;
 pub mod environment;
 pub mod hourly;
 pub mod life;
+pub mod migration;
 pub mod model;
 pub mod names;
 pub mod paths;

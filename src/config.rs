@@ -93,6 +93,9 @@ pub struct Config {
     pub api_schluessel: Option<String>,
     /// Engine von VR-Openworld für den API-Prompt (`API_ENGINE`)
     pub api_engine: String,
+    /// Auswandern erlaubt; aus, sobald die Obergrenze an Städten erreicht ist
+    /// (setzt die Welt, keine Umgebungsvariable)
+    pub auswandern: bool,
 }
 
 impl Default for Config {
@@ -229,6 +232,7 @@ impl Config {
             admin_kennwort: optional("ADMIN_KENNWORT"),
             api_schluessel: optional("API_SCHLUESSEL"),
             api_engine: text("API_ENGINE", ""),
+            auswandern: true,
         }
     }
 }

@@ -17,6 +17,7 @@ use crate::server::settings::{Einstellungen, RamBereich, Vorlage};
 use crate::server::storage::{self, SaveMeta, SavedCity, SavedWorld};
 use crate::server::ticker::{json_frame, Ticker, HEARTBEAT_MS};
 use crate::sim::economy::System;
+use crate::sim::migration::{merge_research, FOLGESTADT_AB};
 use crate::sim::Simulation;
 use axum::body::Bytes;
 use serde::Serialize;
@@ -72,6 +73,50 @@ pub struct StadtInfo {
     pub wirtschaft: &'static str,
     pub wirtschaft_name: &'static str,
     pub reisende: usize,
+}
+
+/// Herkunft der Reisenden für die Folgestadt.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Herkunft {
+    pub id: u32,
+    pub name: String,
+    pub reisende: usize,
+}
+
+/// Vorschlag für die Folgestadt aus den Herkunftsstädten (R5, P10).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolgeVorschlag {
+    pub name: String,
+    pub wirtschaft: &'static str,
+    pub bloecke: u32,
+    pub steuer: u32,
+    pub forschung_voll: usize,
+    pub forschung_halb: usize,
+    /// häufigste politische Richtung der Reisenden
+    pub richtung: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Folgestadt {
+    pub reisende: usize,
+    pub noetig: usize,
+    pub bereit: bool,
+    pub grund: Option<String>,
+    pub herkunft: Vec<Herkunft>,
+    pub vorschlag: FolgeVorschlag,
+}
+
+/// Angaben der Einrichtungsseite für die Folgestadt.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct FolgeWahl {
+    pub name: Option<String>,
+    pub wirtschaft: Option<String>,
+    pub bloecke: Option<u32>,
+    pub steuer: Option<u32>,
 }
 
 struct Inner {
@@ -274,6 +319,130 @@ impl Welt {
             .collect()
     }
 
+    // --------------------------------------------------------------- Folgestadt
+    /// Stand der Folgestadt; `None`, solange niemand reist.
+    pub fn folgestadt(&self) -> Option<Folgestadt> {
+        let staedte = self.staedte();
+        let mut herkunft = Vec::new();
+        let mut forschung = Vec::new();
+        let mut je_system: BTreeMap<&'static str, usize> = BTreeMap::new();
+        let mut richtungen: BTreeMap<&'static str, usize> = BTreeMap::new();
+        let mut steuer = 0.0;
+        for s in &staedte {
+            let sim = lock(&s.sim);
+            let n = sim.life.reisende.len();
+            if n == 0 {
+                continue;
+            }
+            herkunft.push(Herkunft {
+                id: s.id,
+                name: sim.cfg.stadt_name.clone(),
+                reisende: n,
+            });
+            forschung.push(sim.research.erforscht.clone());
+            *je_system.entry(sim.economy.system.key()).or_insert(0) += n;
+            steuer += sim.income_tax() * n as f64;
+            for r in &sim.life.reisende {
+                if let Some(w) = r.eig.and_then(|e| e.werte) {
+                    *richtungen.entry(w.richtung().name()).or_insert(0) += 1;
+                }
+            }
+        }
+        let reisende: usize = herkunft.iter().map(|h| h.reisende).sum();
+        if reisende == 0 {
+            return None;
+        }
+        let e = self.einstellungen();
+        let laufend = staedte.len() as u32;
+        let grund = if laufend >= e.max_staedte {
+            Some(format!(
+                "Die Obergrenze von {} Städten ist erreicht; erhöhe sie, damit die Folgestadt entstehen kann.",
+                e.max_staedte
+            ))
+        } else if reisende < FOLGESTADT_AB {
+            Some(format!(
+                "Ab {FOLGESTADT_AB} Reisenden ist die Folgestadt bereit."
+            ))
+        } else {
+            None
+        };
+        let top = herkunft
+            .iter()
+            .max_by_key(|h| h.reisende)
+            .map(|h| h.name.clone())
+            .unwrap_or_default();
+        let (voll, halb) = merge_research(&forschung);
+        let max_by = |m: &BTreeMap<&'static str, usize>, def: &'static str| {
+            m.iter()
+                .max_by_key(|(_, n)| **n)
+                .map(|(k, _)| *k)
+                .unwrap_or(def)
+        };
+        Some(Folgestadt {
+            reisende,
+            noetig: FOLGESTADT_AB,
+            bereit: grund.is_none(),
+            grund,
+            herkunft,
+            vorschlag: FolgeVorschlag {
+                name: format!("Neu-{top}").chars().take(40).collect(),
+                wirtschaft: max_by(&je_system, "kapitalismus"),
+                bloecke: self.cfg.stadt_bloecke as u32,
+                steuer: ((steuer / reisende as f64 * 100.0 / 5.0).round() * 5.0) as u32,
+                forschung_voll: voll.len(),
+                forschung_halb: halb.len(),
+                richtung: max_by(&richtungen, "–"),
+            },
+        })
+    }
+
+    /// Gründet die Folgestadt mit allen Reisenden (nach Bestätigung auf der Seite).
+    pub fn folgestadt_gruenden(&self, wahl: FolgeWahl) -> Result<u32, String> {
+        let f = self.folgestadt().ok_or("Es warten keine Reisenden")?;
+        if !f.bereit {
+            return Err(f.grund.unwrap_or_default());
+        }
+        let v = &f.vorschlag;
+        let mut vorlage = Vorlage {
+            name: wahl.name.unwrap_or_else(|| v.name.clone()),
+            wirtschaft: wahl.wirtschaft.unwrap_or_else(|| v.wirtschaft.to_string()),
+            einwohner: f.reisende as u32,
+            bloecke: wahl.bloecke.unwrap_or(v.bloecke).clamp(6, 16),
+            steuer: wahl.steuer.unwrap_or(v.steuer).min(60),
+        };
+        vorlage.steuer = ((f64::from(vorlage.steuer) / 5.0).round() * 5.0) as u32;
+        let name: String = vorlage.name.trim().chars().take(40).collect();
+        vorlage.name = if name.is_empty() {
+            v.name.clone()
+        } else {
+            name
+        };
+        let mut forschung = Vec::new();
+        let mut ankunft = Vec::new();
+        for s in self.staedte() {
+            let mut sim = lock(&s.sim);
+            if sim.life.reisende.is_empty() {
+                continue;
+            }
+            forschung.push(sim.research.erforscht.clone());
+            ankunft.extend(sim.take_travellers(s.id));
+        }
+        let (voll, halb) = merge_research(&forschung);
+        let nr = self
+            .inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .naechste_id;
+        let mut sim = (self.make)(self.city_config(&vorlage, nr));
+        sim.found_with_travellers(ankunft, &voll, &halb);
+        let id = self.add(sim).id;
+        self.log(&format!(
+            "[welt] Folgestadt {} „{}“ gegründet",
+            id, vorlage.name
+        ));
+        Ok(id)
+    }
+
     // ------------------------------------------------------------ Einstellungen
     pub fn einstellungen(&self) -> Einstellungen {
         guard(&self.einstellungen).clone()
@@ -296,6 +465,8 @@ impl Welt {
             sim.cfg.cpu_limit_prozent = e.cpu_prozent / f64::from(n);
             sim.cfg.client_limit_prozent = e.cpu_prozent;
             sim.cfg.max_einwohner = e.max_einwohner_je_stadt(n);
+            // an der Obergrenze der Städte wandert niemand mehr aus
+            sim.cfg.auswandern = n < e.max_staedte;
             let test_tempo = self.cfg.test_tempo && n == 1;
             if !test_tempo && sim.tempo != 1 {
                 let _ = sim.set_tempo(1);
@@ -792,6 +963,138 @@ mod tests {
             // je Stadt 1.000 µs eigener Takt pro Runde; Rest 10.000 − 2.000 geteilt
             assert_eq!(t.cpu[&1], 1_000 + 4_000 + 1_000);
             assert_eq!(t.cpu[&2], t.cpu[&1]);
+        }
+    }
+
+    mod folgestadt {
+        use super::*;
+
+        /// Lässt Haushalte der Stadt auswandern, bis mindestens `wanted` reisen.
+        fn send_off(w: &Welt, id: u32, wanted: usize) -> usize {
+            let s = w.stadt(Some(id)).unwrap();
+            let mut sim = lock(&s.sim);
+            let ids: Vec<u32> = sim.residents.keys().copied().collect();
+            for rid in ids {
+                if sim.life.reisende.len() >= wanted {
+                    break;
+                }
+                if sim.residents.contains_key(&rid) {
+                    let hh = sim.household(rid);
+                    sim.emigrate(&hh);
+                }
+            }
+            sim.life.reisende.len()
+        }
+
+        /// Zwei Städte, die zweite mit Kommunismus und den meisten Reisenden.
+        fn ready(name: &str) -> (Welt, usize) {
+            let w = welt(name);
+            let mut e = w.einstellungen();
+            e.vorlagen[1].name = "Rotfeld".into();
+            e.vorlagen[1].wirtschaft = "kommunismus".into();
+            w.set_einstellungen(e).unwrap();
+            gruende(&w, 2);
+            let a = send_off(&w, 1, 15);
+            let b = send_off(&w, 2, 36);
+            (w, a + b)
+        }
+
+        #[test]
+        fn none_while_nobody_travels() {
+            let w = welt("folge-none");
+            gruende(&w, 1);
+            assert!(w.folgestadt().is_none());
+            assert!(w.folgestadt_gruenden(FolgeWahl::default()).is_err());
+        }
+
+        #[test]
+        fn waits_for_enough_travellers() {
+            let w = welt("folge-wait");
+            gruende(&w, 2);
+            let n = send_off(&w, 1, 10);
+            let f = w.folgestadt().unwrap();
+            assert_eq!(f.reisende, n);
+            assert!(!f.bereit);
+            assert!(f.grund.unwrap().contains("50"));
+            assert_eq!(f.herkunft.len(), 1);
+            assert!(w.folgestadt_gruenden(FolgeWahl::default()).is_err());
+            assert_eq!(w.anzahl(), 2);
+        }
+
+        #[test]
+        fn proposal_follows_the_travellers() {
+            let (w, n) = ready("folge-proposal");
+            assert!(n >= FOLGESTADT_AB);
+            let f = w.folgestadt().unwrap();
+            assert!(f.bereit, "{:?}", f.grund);
+            assert_eq!(f.herkunft.len(), 2);
+            assert_eq!(f.vorschlag.name, "Neu-Rotfeld");
+            assert_eq!(f.vorschlag.wirtschaft, "kommunismus");
+            assert_eq!(f.vorschlag.steuer % 5, 0);
+            assert_ne!(f.vorschlag.richtung, "");
+        }
+
+        #[test]
+        fn founds_a_new_city_with_all_travellers() {
+            let (w, n) = ready("folge-found");
+            let id = w.folgestadt_gruenden(FolgeWahl::default()).unwrap();
+            assert_eq!(id, 3);
+            assert_eq!(w.anzahl(), 3);
+            for s in w.staedte().iter().take(2) {
+                assert!(lock(&s.sim).life.reisende.is_empty());
+            }
+            let neu = w.stadt(Some(3)).unwrap();
+            let sim = lock(&neu.sim);
+            assert_eq!(sim.residents.len(), n);
+            assert_eq!(sim.cfg.stadt_name, "Neu-Rotfeld");
+            assert_eq!(sim.economy.system.key(), "kommunismus");
+            drop(sim);
+            assert!(w.folgestadt().is_none());
+        }
+
+        #[test]
+        fn choice_overrides_name_and_rounds_the_tax() {
+            let (w, _) = ready("folge-choice");
+            let wahl = FolgeWahl {
+                name: Some("  Hafen  ".into()),
+                wirtschaft: Some("kapitalismus".into()),
+                bloecke: Some(99),
+                steuer: Some(23),
+            };
+            let id = w.folgestadt_gruenden(wahl).unwrap();
+            let s = w.stadt(Some(id)).unwrap();
+            let sim = lock(&s.sim);
+            assert_eq!(sim.cfg.stadt_name, "Hafen");
+            assert_eq!(sim.economy.system.key(), "kapitalismus");
+            assert_eq!(sim.cfg.stadt_bloecke, 16);
+            assert!((sim.income_tax() - 0.25).abs() < 1e-9);
+        }
+
+        #[test]
+        fn the_city_cap_blocks_it() {
+            let (w, _) = ready("folge-cap");
+            let mut e = w.einstellungen();
+            e.max_staedte = 2;
+            w.set_einstellungen(e).unwrap();
+            let f = w.folgestadt().unwrap();
+            assert!(!f.bereit);
+            assert!(f.grund.unwrap().contains("Obergrenze"));
+            assert!(w.folgestadt_gruenden(FolgeWahl::default()).is_err());
+            assert_eq!(w.anzahl(), 2);
+        }
+
+        #[test]
+        fn emigration_stops_at_the_city_cap() {
+            let w = welt("folge-auswandern");
+            gruende(&w, 2);
+            assert!(lock(&w.stadt(Some(1)).unwrap().sim).cfg.auswandern);
+            let mut e = w.einstellungen();
+            e.max_staedte = 2;
+            w.set_einstellungen(e).unwrap();
+            for s in w.staedte() {
+                assert!(!lock(&s.sim).cfg.auswandern);
+            }
+            assert_eq!(send_off(&w, 1, 5), 0);
         }
     }
 }
