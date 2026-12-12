@@ -229,9 +229,24 @@ pub fn export_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("export")
 }
 
+/// Exportordner einer Stadt: die erste Stadt wie bisher `<daten>/export`, weitere
+/// Städte `<daten>/export/stadt-<nr>`.
+pub fn city_export_dir(data_dir: &Path, id: u32, first: bool) -> PathBuf {
+    if first {
+        export_dir(data_dir)
+    } else {
+        export_dir(data_dir).join(format!("stadt-{id}"))
+    }
+}
+
 /// Schreibt die Dateien atomar nach `<daten>/export`.
 pub fn write_files(data_dir: &Path, files: &[(&str, String)]) -> std::io::Result<ExportResult> {
-    let dir = export_dir(data_dir);
+    write_files_to(&export_dir(data_dir), files)
+}
+
+/// Schreibt die Dateien atomar in den Ordner `dir`.
+pub fn write_files_to(dir: &Path, files: &[(&str, String)]) -> std::io::Result<ExportResult> {
+    let dir = dir.to_path_buf();
     std::fs::create_dir_all(&dir)?;
     for (name, content) in files {
         let target = dir.join(name);
@@ -351,6 +366,26 @@ mod tests {
             let list = ev["ereignisse"].as_array().unwrap();
             assert_eq!(list.len(), 50);
             assert_eq!(list[0]["text"], "Meldung 59");
+        }
+    }
+
+    mod city_export_dir {
+        use super::*;
+
+        #[test]
+        fn first_city_keeps_the_old_folder() {
+            let d = Path::new("/daten");
+            assert_eq!(city_export_dir(d, 1, true), PathBuf::from("/daten/export"));
+            assert_eq!(city_export_dir(d, 4, true), PathBuf::from("/daten/export"));
+        }
+
+        #[test]
+        fn further_cities_get_a_subfolder() {
+            let d = Path::new("/daten");
+            assert_eq!(
+                city_export_dir(d, 2, false),
+                PathBuf::from("/daten/export/stadt-2")
+            );
         }
     }
 

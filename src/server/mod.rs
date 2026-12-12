@@ -4,6 +4,8 @@ pub mod export;
 pub mod http;
 pub mod hub;
 pub mod privileges;
+pub mod settings;
 pub mod storage;
 pub mod ticker;
 pub mod web;
+pub mod welt;

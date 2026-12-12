@@ -5,7 +5,9 @@ use axum::http::{header, Request, StatusCode};
 use citysimulation::config::Config;
 use citysimulation::server::http::{router, AppState};
 use citysimulation::server::hub::Hub;
+use citysimulation::server::settings::{Einstellungen, RamBereich};
 use citysimulation::server::web::StaticFiles;
+use citysimulation::server::welt::Welt;
 use citysimulation::sim::{FixedClock, Simulation};
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -18,6 +20,24 @@ struct TestApp {
     sim: Arc<Mutex<Simulation>>,
     hub: Hub,
     data_dir: PathBuf,
+    welt: Arc<Welt>,
+}
+
+fn test_clock() -> FixedClock {
+    FixedClock(chrono::DateTime::from_timestamp(1_765_368_000, 0).unwrap())
+}
+
+/// Welt ohne Stadt, wie nach dem ersten Start des Containers.
+fn empty_world(cfg: &Config, data_dir: &std::path::Path) -> Arc<Welt> {
+    let ram = RamBereich::default();
+    Arc::new(Welt::new(
+        cfg.clone(),
+        data_dir.to_path_buf(),
+        ram,
+        Einstellungen::vorgabe(cfg, ram),
+        Box::new(|c| Simulation::new(c, Box::new(test_clock()), Box::new(|_| {}))),
+        Arc::new(|_| {}),
+    ))
 }
 
 fn app(name: &str) -> TestApp {
@@ -27,24 +47,22 @@ fn app(name: &str) -> TestApp {
         start_einwohner: 8,
         ..Config::default()
     };
-    let clock = FixedClock(chrono::DateTime::from_timestamp(1_765_368_000, 0).unwrap());
-    let mut sim = Simulation::new(cfg, Box::new(clock), Box::new(|_| {}));
-    sim.init(None);
     let data_dir = std::env::temp_dir().join(format!("citysim-api-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data_dir);
-    let hub = Hub::new(16);
-    let sim = Arc::new(Mutex::new(sim));
+    let welt = empty_world(&cfg, &data_dir);
+    let mut sim = Simulation::new(cfg, Box::new(test_clock()), Box::new(|_| {}));
+    sim.init(None);
+    let stadt = welt.add(sim);
     let router = router(AppState::new(
         StaticFiles::new(&PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
-        sim.clone(),
-        hub.clone(),
-        data_dir.clone(),
+        welt.clone(),
     ));
     TestApp {
         router,
-        sim,
-        hub,
+        sim: stadt.sim.clone(),
+        hub: stadt.hub.clone(),
         data_dir,
+        welt,
     }
 }
 
@@ -347,4 +365,77 @@ async fn politics_shows_the_council_once_the_town_is_big_enough() {
     assert!(!v["rat"][0]["wissen"].as_array().unwrap().is_empty());
     let s = json(call(&app, "/api/statistik", &[]).await).await;
     assert_eq!(s["stats"]["politik"]["sitze"], 3);
+}
+
+#[tokio::test]
+async fn each_city_has_its_own_prefix_and_the_first_is_the_default() {
+    let a = app("staedte");
+    let cfg = Config {
+        seed: Some(43),
+        stadt_name: "Zweitstadt".into(),
+        start_einwohner: 8,
+        ..Config::default()
+    };
+    let mut sim = Simulation::new(cfg, Box::new(test_clock()), Box::new(|_| {}));
+    sim.init(None);
+    let zweite = a.welt.add(sim);
+    assert_eq!(zweite.id, 2);
+    let v = json(call(&a, "/stadt/2/api/status", &[]).await).await;
+    assert_eq!(v["stadt"], "Zweitstadt");
+    assert_eq!(v["id"], 2);
+    assert_eq!(v["staedte"], 2);
+    let v = json(call(&a, "/api/status", &[]).await).await;
+    assert_eq!(v["stadt"], "Teststadt");
+    let v = json(call(&a, "/stadt/1/api/ereignisse?n=5", &[]).await).await;
+    assert!(v.is_object() || v.is_array());
+    let list = json(call(&a, "/api/staedte", &[]).await).await;
+    assert_eq!(list["staedte"].as_array().unwrap().len(), 2);
+    assert_eq!(list["staedte"][1]["name"], "Zweitstadt");
+    let res = call(&a, "/stadt/9/api/status", &[]).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn city_prefix_without_slash_redirects_and_serves_the_page() {
+    let a = app("prefix-page");
+    let res = call(&a, "/stadt/1", &[]).await;
+    assert_eq!(res.status(), StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(res.headers()[header::LOCATION], "/stadt/1/");
+    let res = call(&a, "/stadt/1/", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = call(&a, "/stadt/1/js/main.js", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = call(&a, "/stadt/7/", &[]).await;
+    assert_eq!(
+        res.status(),
+        StatusCode::FOUND,
+        "unbekannte Stadt führt zur ersten"
+    );
+    assert_eq!(res.headers()[header::LOCATION], "/");
+}
+
+#[tokio::test]
+async fn without_a_city_the_page_leads_to_setup_and_status_stays_healthy() {
+    let cfg = Config::default();
+    let dir = std::env::temp_dir().join(format!("citysim-api-leer-{}", std::process::id()));
+    let welt = empty_world(&cfg, &dir);
+    let r = router(AppState::new(
+        StaticFiles::new(&PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+        welt,
+    ));
+    let get = |p: &'static str| {
+        r.clone()
+            .oneshot(Request::builder().uri(p).body(Body::empty()).unwrap())
+    };
+    let res = get("/").await.unwrap();
+    assert_eq!(res.status(), StatusCode::FOUND);
+    assert_eq!(res.headers()[header::LOCATION], "/einrichtung.html");
+    let res = get("/api/status").await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["einrichtung"], true);
+    let res = get("/api/statistik").await.unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let res = get("/events").await.unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 }

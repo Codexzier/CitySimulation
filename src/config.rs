@@ -76,6 +76,23 @@ pub struct Config {
     pub forschung_auto_wahl_tage: u32,
     /// Ist er gesetzt, braucht die Wahl über die API diesen Schlüssel.
     pub forschung_schluessel: Option<String>,
+
+    // Einrichtungsseite und Speichern (B8); die Werte sind nur die Vorbelegung,
+    // die Seite speichert ihre eigenen in `<daten>/einstellungen.json`.
+    /// Speichergrenze in MB (`ARBEITSSPEICHER_MB`); `None` = Mitte des Bereichs
+    pub ram_mb: Option<f64>,
+    /// Startstädte 1–3 (`START_STAEDTE`)
+    pub start_staedte: u32,
+    /// Obergrenze aller Städte (`MAX_STAEDTE`)
+    pub max_staedte: u32,
+    /// Speicherintervall 1–240 Minuten (`SPEICHER_MINUTEN`)
+    pub speicher_minuten: u32,
+    /// Kennwort für Änderungen nach dem ersten Start (`ADMIN_KENNWORT`)
+    pub admin_kennwort: Option<String>,
+    /// Optionaler Schlüssel für `/api/v1` (`API_SCHLUESSEL`)
+    pub api_schluessel: Option<String>,
+    /// Engine von VR-Openworld für den API-Prompt (`API_ENGINE`)
+    pub api_engine: String,
 }
 
 impl Default for Config {
@@ -119,6 +136,10 @@ impl Config {
         let max_ms = num("LEBENSDAUER_MAX_TAGE", 100.0, 0.1, 10_000.0) * DAY;
         let benutzer = text("LAUFZEIT_BENUTZER", "");
         let schluessel = text("FORSCHUNG_SCHLUESSEL", "");
+        let optional = |name: &str| -> Option<String> {
+            let t = text(name, "");
+            (!t.is_empty()).then_some(t)
+        };
         Self {
             port: num("PORT", 8080.0, 1.0, 65535.0) as u16,
             stadt_name: text("STADT_NAME", "Neustadt"),
@@ -197,6 +218,17 @@ impl Config {
             forschung_auto_wahl_tage: num("FORSCHUNG_AUTO_WAHL_TAGE", 3.0, 0.0, 30.0).round()
                 as u32,
             forschung_schluessel: (!schluessel.is_empty()).then_some(schluessel),
+
+            ram_mb: get("ARBEITSSPEICHER_MB")
+                .filter(|s| !s.trim().is_empty())
+                .map(|_| num("ARBEITSSPEICHER_MB", 100.0, 1.0, 1_000_000.0)),
+            start_staedte: num("START_STAEDTE", 1.0, 1.0, 3.0).round() as u32,
+            max_staedte: num("MAX_STAEDTE", 3.0, 1.0, 9.0).round() as u32,
+            // 0 wird 1, 241 wird 240 (Umsetzungsplan B8)
+            speicher_minuten: num("SPEICHER_MINUTEN", 60.0, 1.0, 240.0).round() as u32,
+            admin_kennwort: optional("ADMIN_KENNWORT"),
+            api_schluessel: optional("API_SCHLUESSEL"),
+            api_engine: text("API_ENGINE", ""),
         }
     }
 }
@@ -327,6 +359,29 @@ mod tests {
             assert!(!cfg(&[("TEST_TEMPO", "Aus")]).test_tempo);
             assert!(cfg(&[("TEST_TEMPO", "an")]).test_tempo);
             assert!(cfg(&[("TEST_TEMPO", "vielleicht")]).test_tempo);
+        }
+
+        #[test]
+        fn setup_defaults_and_save_interval_limits() {
+            let c = cfg(&[]);
+            assert_eq!(c.speicher_minuten, 60);
+            assert_eq!((c.start_staedte, c.max_staedte), (1, 3));
+            assert_eq!(c.ram_mb, None);
+            assert_eq!(c.admin_kennwort, None);
+            assert_eq!(cfg(&[("SPEICHER_MINUTEN", "0")]).speicher_minuten, 1);
+            assert_eq!(cfg(&[("SPEICHER_MINUTEN", "241")]).speicher_minuten, 240);
+        }
+
+        #[test]
+        fn passwords_and_keys_are_trimmed_and_optional() {
+            let c = cfg(&[
+                ("ADMIN_KENNWORT", " geheim "),
+                ("API_SCHLUESSEL", "   "),
+                ("ARBEITSSPEICHER_MB", "300"),
+            ]);
+            assert_eq!(c.admin_kennwort.as_deref(), Some("geheim"));
+            assert_eq!(c.api_schluessel, None);
+            assert_eq!(c.ram_mb, Some(300.0));
         }
 
         #[test]

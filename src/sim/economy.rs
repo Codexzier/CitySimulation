@@ -43,6 +43,16 @@ impl System {
         }
     }
 
+    /// Schlüssel wie in `WIRTSCHAFT` und im Spielstand.
+    pub fn key(self) -> &'static str {
+        match self {
+            System::Kapitalismus => "kapitalismus",
+            System::Planwirtschaft => "planwirtschaft",
+            System::Kommunismus => "kommunismus",
+            System::Grundeinkommen => "grundeinkommen",
+        }
+    }
+
     /// Einstellung `WIRTSCHAFT`; unbekannte Werte ergeben `None`.
     pub fn parse(text: &str) -> Option<System> {
         match text.trim().to_lowercase().as_str() {
@@ -1346,6 +1356,28 @@ mod tests {
         let mut s = quiet_sim(c);
         s.init(None);
         s
+    }
+
+    mod key {
+        use super::*;
+
+        #[test]
+        fn parses_back_to_the_same_system() {
+            for sys in [
+                System::Kapitalismus,
+                System::Planwirtschaft,
+                System::Kommunismus,
+                System::Grundeinkommen,
+            ] {
+                assert_eq!(System::parse(sys.key()), Some(sys));
+            }
+        }
+
+        #[test]
+        fn matches_the_saved_name() {
+            let json = serde_json::to_string(&System::Grundeinkommen).unwrap();
+            assert_eq!(json, format!("\"{}\"", System::Grundeinkommen.key()));
+        }
     }
 
     mod gini {

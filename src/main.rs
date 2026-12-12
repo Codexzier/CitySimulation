@@ -4,18 +4,20 @@
 //! `citysimulation --healthcheck` prüft einen laufenden Server (für Docker).
 
 use citysimulation::config::Config;
-use citysimulation::server::export::{export_files, write_files, ExportSchedule};
-use citysimulation::server::http::{lock, router, AppState, SharedSim};
-use citysimulation::server::hub::Hub;
+use citysimulation::server::export::{
+    city_export_dir, export_files, write_files_to, ExportSchedule,
+};
+use citysimulation::server::http::{lock, router, AppState};
 use citysimulation::server::privileges::drop_privileges;
-use citysimulation::server::storage::{load_state, save_state, state_path};
-use citysimulation::server::ticker::{process_cpu_us, Ticker};
+use citysimulation::server::settings::{Einstellungen, RamBereich};
+use citysimulation::server::storage::load_startup;
+use citysimulation::server::ticker::process_cpu_us;
 use citysimulation::server::web::StaticFiles;
+use citysimulation::server::welt::{thread_cpu_us, Takt, Welt};
 use citysimulation::sim::{Simulation, SystemClock};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn log(msg: &str) {
@@ -49,22 +51,31 @@ fn main() {
 }
 
 async fn run(cfg: Config) {
-    let state_file = state_path(&cfg.daten_verzeichnis);
-    let mut sim = Simulation::new(cfg.clone(), Box::new(SystemClock), Box::new(log));
-    sim.init(load_state(&state_file, &|m| eprintln!("{m}")));
-    let sim: SharedSim = Arc::new(Mutex::new(sim));
-    let hub = Hub::new(128);
-    let stop = Arc::new(AtomicBool::new(false));
-
-    let ticker = spawn_ticker(sim.clone(), hub.clone(), state_file.clone(), stop.clone());
-    spawn_export_schedule(sim.clone(), cfg.daten_verzeichnis.clone(), &cfg.export_zeit);
-
-    let state = AppState::new(
-        StaticFiles::new(&cfg.web_verzeichnis),
-        sim.clone(),
-        hub.clone(),
+    let ram = RamBereich::messen();
+    let einstellungen = Einstellungen::laden(&cfg.daten_verzeichnis, &cfg, ram);
+    let welt = Arc::new(Welt::new(
+        cfg.clone(),
         cfg.daten_verzeichnis.clone(),
-    );
+        ram,
+        einstellungen,
+        Box::new(|c| Simulation::new(c, Box::new(SystemClock), Box::new(log))),
+        Arc::new(log),
+    ));
+    match load_startup(&cfg.daten_verzeichnis, &cfg.stadt_name, now_ms(), &|m| {
+        eprintln!("{m}")
+    }) {
+        Some(world) => welt.restore(world),
+        None => {
+            if let Err(e) = welt.gruenden() {
+                eprintln!("[welt] {e}");
+            }
+        }
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let ticker = spawn_ticker(welt.clone(), stop.clone());
+    spawn_export_schedule(welt.clone(), &cfg.export_zeit);
+
+    let state = AppState::new(StaticFiles::new(&cfg.web_verzeichnis), welt.clone());
     let addr = std::net::SocketAddr::from(([0, 0, 0, 0], cfg.port));
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(l) => l,
@@ -73,25 +84,37 @@ async fn run(cfg: Config) {
             std::process::exit(1);
         }
     };
+    let e = welt.einstellungen();
     log(&format!(
-        "[http] {} läuft auf http://localhost:{} (CPU-Grenze {} % von {} Kernen, Zeitraffer {}x)",
-        cfg.stadt_name, cfg.port, cfg.cpu_limit_prozent, cfg.cpu_kerne, cfg.zeitraffer
+        "[http] {} Stadt/Städte auf http://localhost:{} (CPU-Grenze {} % von {} Kernen, Speichern alle {} min)",
+        welt.anzahl(),
+        cfg.port,
+        e.cpu_prozent,
+        cfg.cpu_kerne,
+        e.speicher_minuten
     ));
 
     let shutdown = async move {
         let signal = shutdown_signal().await;
-        log(&format!("[sim] {signal} empfangen – speichere Stadt …"));
+        log(&format!(
+            "[sim] {signal} empfangen – speichere alle Städte …"
+        ));
         stop.store(true, Ordering::SeqCst);
         ticker.thread().unpark();
+        let w = welt.clone();
         let saved = tokio::task::spawn_blocking(move || {
             let _ = ticker.join();
-            save_now(&sim, &state_file)
+            if w.pausiert() {
+                eprintln!("[speichern] pausiert nach Speicherfehler – kein weiterer Versuch");
+                return false;
+            }
+            w.save(now_ms()).is_ok()
         })
         .await;
         if !matches!(saved, Ok(true)) {
             eprintln!("[speichern] Spielstand beim Beenden nicht gespeichert");
         }
-        hub.close();
+        welt.clear();
         // offene Verbindungen dürfen das Beenden nicht aufhalten
         tokio::spawn(async {
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -106,60 +129,31 @@ async fn run(cfg: Config) {
     }
 }
 
-/// Speichert sofort; true bei Erfolg.
-fn save_now(sim: &SharedSim, file: &Path) -> bool {
-    let state = lock(sim).serialize();
-    match save_state(file, &state) {
-        Ok(r) => {
-            log(&format!("[speichern] {} KB in {} ms", r.bytes / 1024, r.ms));
-            true
-        }
-        Err(e) => {
-            eprintln!("[speichern] Fehler: {e}");
-            false
-        }
-    }
-}
-
-/// Eigener Thread für den Takt; die Webserver-Threads bleiben frei.
-fn spawn_ticker(
-    sim: SharedSim,
-    hub: Hub,
-    state_file: PathBuf,
-    stop: Arc<AtomicBool>,
-) -> std::thread::JoinHandle<()> {
+/// Eigener Thread für den Takt aller Städte; die Webserver-Threads bleiben frei.
+fn spawn_ticker(welt: Arc<Welt>, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
         .name("takt".into())
         .spawn(move || {
             let start = Instant::now();
             let wall_us = || start.elapsed().as_micros() as u64;
-            let mut ticker = Ticker::new(now_ms(), process_cpu_us(), wall_us());
+            let mut takt = Takt::new(now_ms(), process_cpu_us());
             loop {
-                std::thread::park_timeout(Duration::from_millis(ticker.tick_ms()));
+                std::thread::park_timeout(Duration::from_millis(takt.sleep_ms()));
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                let save = {
-                    let mut s = lock(&sim);
-                    let out = ticker.tick(&mut s, now_ms(), process_cpu_us(), wall_us());
-                    // unter der Sperre senden: neue Clients bekommen nichts doppelt
-                    for f in out.frames {
-                        hub.send(f);
-                    }
-                    out.save.then(|| s.serialize())
-                };
-                if let Some(state) = save {
-                    if let Err(e) = save_state(&state_file, &state) {
-                        eprintln!("[speichern] Fehler: {e}");
-                    }
+                let save = takt.run(&welt, now_ms(), process_cpu_us(), wall_us(), &thread_cpu_us);
+                if save {
+                    welt.save_if_running(now_ms());
                 }
             }
         })
         .expect("Takt-Thread")
 }
 
-/// Prüft alle 30 s, ob die Exportzeit (lokale Uhrzeit) erreicht ist.
-fn spawn_export_schedule(sim: SharedSim, data_dir: PathBuf, time: &str) {
+/// Prüft alle 30 s, ob die Exportzeit (lokale Uhrzeit) erreicht ist, und exportiert
+/// jede Stadt (die erste nach `export/`, weitere nach `export/stadt-<nr>/`).
+fn spawn_export_schedule(welt: Arc<Welt>, time: &str) {
     let mut schedule = ExportSchedule::new(time);
     tokio::spawn(async move {
         let mut iv = tokio::time::interval(Duration::from_secs(30));
@@ -168,17 +162,19 @@ fn spawn_export_schedule(sim: SharedSim, data_dir: PathBuf, time: &str) {
             if !schedule.due(chrono::Local::now().naive_local()) {
                 continue;
             }
-            let sim = sim.clone();
-            let dir = data_dir.clone();
+            let welt = welt.clone();
             let _ = tokio::task::spawn_blocking(move || {
-                let files = export_files(&lock(&sim));
-                match write_files(&dir, &files) {
-                    Ok(r) => log(&format!(
-                        "[export] {} Dateien nach {} geschrieben",
-                        r.files.len(),
-                        r.dir
-                    )),
-                    Err(e) => eprintln!("[export] fehlgeschlagen: {e}"),
+                for (i, stadt) in welt.staedte().iter().enumerate() {
+                    let files = export_files(&lock(&stadt.sim));
+                    let dir = city_export_dir(&welt.data_dir, stadt.id, i == 0);
+                    match write_files_to(&dir, &files) {
+                        Ok(r) => log(&format!(
+                            "[export] {} Dateien nach {} geschrieben",
+                            r.files.len(),
+                            r.dir
+                        )),
+                        Err(e) => eprintln!("[export] fehlgeschlagen: {e}"),
+                    }
                 }
             })
             .await;

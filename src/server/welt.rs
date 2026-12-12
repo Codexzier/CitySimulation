@@ -1,0 +1,781 @@
+//! Die Welt: alle laufenden Städte im selben Prozess, ihre Einstellungen und das
+//! gemeinsame Speichern.
+//!
+//! Jede Stadt hat eine eigene Simulation (eigene Karte) und einen eigenen
+//! Live-Datenstrom. Ein Takt-Thread rechnet alle Städte nacheinander (`Takt`).
+//! Die CPU-Grenze der Einrichtungsseite gilt für alle Städte zusammen; jede Stadt
+//! bekommt den gleichen Anteil, ebenso von der Höchstzahl an Einwohnern.
+//!
+//! Speichern: ein Stand enthält alle Städte. Schlägt das Speichern fehl, pausieren
+//! alle Städte sofort und es gibt keine weiteren Speicherversuche, bis auf der
+//! Einrichtungsseite „Fortsetzen“ gedrückt wird.
+
+use crate::config::Config;
+use crate::server::http::{lock, SharedSim};
+use crate::server::hub::{Hub, PING};
+use crate::server::settings::{Einstellungen, RamBereich, Vorlage};
+use crate::server::storage::{self, SaveMeta, SavedCity, SavedWorld};
+use crate::server::ticker::{json_frame, Ticker, HEARTBEAT_MS};
+use crate::sim::economy::System;
+use crate::sim::Simulation;
+use axum::body::Bytes;
+use serde::Serialize;
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+
+/// Baut eine Simulation für eine Stadt (Uhr und Protokoll kommen vom Aufrufer).
+pub type SimFactory = Box<dyn Fn(Config) -> Simulation + Send + Sync>;
+pub type WeltLog = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Eine laufende Stadt.
+pub struct Stadt {
+    pub id: u32,
+    pub sim: SharedSim,
+    pub hub: Hub,
+}
+
+/// Zustand des Speicherns für die Einrichtungsseite.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Speicherstand {
+    /// Fehlermeldung, solange die Städte wegen eines Speicherfehlers pausieren
+    pub pausiert: Option<String>,
+    /// letzter erfolgreicher Stand
+    pub letzte: Option<SaveMeta>,
+}
+
+/// Kurzinfo je Stadt für Umschalter und Einrichtungsseite.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StadtInfo {
+    pub id: u32,
+    pub name: String,
+    pub status: &'static str,
+    pub einwohner: usize,
+    pub tag: i64,
+    pub wirtschaft: &'static str,
+    pub wirtschaft_name: &'static str,
+    pub reisende: usize,
+}
+
+struct Inner {
+    staedte: Vec<Arc<Stadt>>,
+    naechste_id: u32,
+}
+
+fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub struct Welt {
+    /// Grundeinstellungen aus der Umgebung
+    pub cfg: Config,
+    pub data_dir: PathBuf,
+    pub ram: RamBereich,
+    make: SimFactory,
+    inner: RwLock<Inner>,
+    einstellungen: Mutex<Einstellungen>,
+    speicher: Mutex<Speicherstand>,
+    /// nur ein Speichervorgang zur Zeit (Takt, Fortsetzen, Laden, Beenden)
+    save_lock: Mutex<()>,
+    log: WeltLog,
+    hub_size: usize,
+}
+
+impl Welt {
+    pub fn new(
+        cfg: Config,
+        data_dir: PathBuf,
+        ram: RamBereich,
+        einstellungen: Einstellungen,
+        make: SimFactory,
+        log: WeltLog,
+    ) -> Self {
+        Self {
+            cfg,
+            data_dir,
+            ram,
+            make,
+            inner: RwLock::new(Inner {
+                staedte: Vec::new(),
+                naechste_id: 1,
+            }),
+            einstellungen: Mutex::new(einstellungen),
+            speicher: Mutex::new(Speicherstand::default()),
+            save_lock: Mutex::new(()),
+            log,
+            hub_size: 128,
+        }
+    }
+
+    pub fn log(&self, msg: &str) {
+        (self.log)(msg);
+    }
+
+    // ------------------------------------------------------------------ Städte
+    pub fn staedte(&self) -> Vec<Arc<Stadt>> {
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .staedte
+            .clone()
+    }
+
+    pub fn anzahl(&self) -> usize {
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .staedte
+            .len()
+    }
+
+    /// Stadt nach Nummer; ohne Nummer die erste.
+    pub fn stadt(&self, id: Option<u32>) -> Option<Arc<Stadt>> {
+        let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        match id {
+            Some(id) => inner.staedte.iter().find(|s| s.id == id).cloned(),
+            None => inner.staedte.first().cloned(),
+        }
+    }
+
+    /// Wurde schon einmal gegründet? Dann braucht jede Änderung das Kennwort.
+    pub fn gegruendet(&self) -> bool {
+        self.anzahl() > 0
+            || !storage::list_saves(&self.data_dir).is_empty()
+            || self.data_dir.join(storage::LEGACY_FILE).exists()
+    }
+
+    /// Nimmt eine fertige Simulation als neue Stadt auf.
+    pub fn add(&self, sim: Simulation) -> Arc<Stadt> {
+        let stadt = {
+            let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            let id = inner.naechste_id;
+            inner.naechste_id += 1;
+            let stadt = Arc::new(Stadt {
+                id,
+                sim: Arc::new(Mutex::new(sim)),
+                hub: Hub::new(self.hub_size),
+            });
+            inner.staedte.push(stadt.clone());
+            stadt
+        };
+        self.apply_limits();
+        stadt
+    }
+
+    /// Einstellungen einer neuen Stadt aus der Vorlage.
+    pub fn city_config(&self, v: &Vorlage, nr: u32) -> Config {
+        let mut c = self.cfg.clone();
+        c.stadt_name = v.name.clone();
+        c.wirtschaft = System::parse(&v.wirtschaft).unwrap_or(System::Kapitalismus);
+        c.start_einwohner = v.einwohner as usize;
+        c.stadt_bloecke = v.bloecke as usize;
+        c.start_steuer = f64::from(v.steuer) / 100.0;
+        // mit festem SEED bekommen weitere Städte trotzdem eine eigene Karte
+        c.seed = self
+            .cfg
+            .seed
+            .map(|s| s.wrapping_add(nr.saturating_sub(1) * 7919));
+        c
+    }
+
+    /// Gründet die Startstädte aus den Vorlagen (nur wenn keine Stadt läuft).
+    pub fn gruenden(&self) -> Result<Vec<u32>, String> {
+        if self.anzahl() > 0 {
+            return Err("Es laufen schon Städte".into());
+        }
+        let e = self.einstellungen();
+        let mut ids = Vec::new();
+        for (i, v) in e.vorlagen.iter().take(e.start_staedte as usize).enumerate() {
+            let mut sim = (self.make)(self.city_config(v, i as u32 + 1));
+            sim.init(None);
+            ids.push(self.add(sim).id);
+        }
+        self.log(&format!("[welt] {} Stadt/Städte gegründet", ids.len()));
+        Ok(ids)
+    }
+
+    /// Ersetzt alle Städte durch einen Spielstand.
+    pub fn restore(&self, world: SavedWorld) {
+        self.clear();
+        let naechste = world.naechste_stadt;
+        let mut staedte = Vec::new();
+        for city in world.staedte {
+            let mut c = self.cfg.clone();
+            c.stadt_name = city.name;
+            let mut sim = (self.make)(c);
+            sim.init(Some(city.stand));
+            staedte.push(Arc::new(Stadt {
+                id: city.id,
+                sim: Arc::new(Mutex::new(sim)),
+                hub: Hub::new(self.hub_size),
+            }));
+        }
+        {
+            let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            let max_id = staedte.iter().map(|s| s.id).max().unwrap_or(0);
+            inner.naechste_id = naechste.max(max_id + 1);
+            inner.staedte = staedte;
+        }
+        // die Obergrenze bleibt mindestens bei den geladenen Städten
+        {
+            let mut e = guard(&self.einstellungen);
+            let n = self.anzahl() as u32;
+            e.max_staedte = e.max_staedte.max(n);
+        }
+        self.apply_limits();
+    }
+
+    /// Beendet alle Städte (Browser verlieren ihren Datenstrom).
+    pub fn clear(&self) {
+        let old = {
+            let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut inner.staedte)
+        };
+        for s in old {
+            s.hub.close();
+        }
+    }
+
+    pub fn infos(&self) -> Vec<StadtInfo> {
+        self.staedte()
+            .iter()
+            .map(|s| {
+                let sim = lock(&s.sim);
+                let sys = sim.economy.system;
+                StadtInfo {
+                    id: s.id,
+                    name: sim.cfg.stadt_name.clone(),
+                    status: if sim.residents.is_empty() {
+                        "ausgestorben"
+                    } else {
+                        "läuft"
+                    },
+                    einwohner: sim.residents.len(),
+                    tag: sim.day_index() + 1,
+                    wirtschaft: sys.key(),
+                    wirtschaft_name: sys.name(),
+                    reisende: sim.life.reisende.len(),
+                }
+            })
+            .collect()
+    }
+
+    // ------------------------------------------------------------ Einstellungen
+    pub fn einstellungen(&self) -> Einstellungen {
+        guard(&self.einstellungen).clone()
+    }
+
+    /// Ändert die Einstellungen, speichert sie und überträgt die Grenzen.
+    pub fn set_einstellungen(&self, e: Einstellungen) -> std::io::Result<()> {
+        *guard(&self.einstellungen) = e.clone();
+        self.apply_limits();
+        e.speichern(&self.data_dir)
+    }
+
+    /// CPU-Grenze und Höchstzahl je Stadt; mit mehreren Städten ist das Test-Tempo aus.
+    pub fn apply_limits(&self) {
+        let e = self.einstellungen();
+        let staedte = self.staedte();
+        let n = staedte.len().max(1) as u32;
+        for s in &staedte {
+            let mut sim = lock(&s.sim);
+            sim.cfg.cpu_limit_prozent = e.cpu_prozent / f64::from(n);
+            sim.cfg.client_limit_prozent = e.cpu_prozent;
+            sim.cfg.max_einwohner = e.max_einwohner_je_stadt(n);
+            let test_tempo = self.cfg.test_tempo && n == 1;
+            if !test_tempo && sim.tempo != 1 {
+                let _ = sim.set_tempo(1);
+            }
+            sim.cfg.test_tempo = test_tempo;
+        }
+    }
+
+    // ---------------------------------------------------------------- Speichern
+    pub fn speicherstand(&self) -> Speicherstand {
+        guard(&self.speicher).clone()
+    }
+
+    pub fn pausiert(&self) -> bool {
+        guard(&self.speicher).pausiert.is_some()
+    }
+
+    /// Alle Städte als ein Stand (jede Stadt kurz gesperrt).
+    pub fn snapshot(&self, now_ms: i64) -> Option<SavedWorld> {
+        let staedte = self.staedte();
+        if staedte.is_empty() {
+            return None;
+        }
+        let naechste = self
+            .inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .naechste_id;
+        Some(SavedWorld {
+            version: storage::WORLD_VERSION,
+            gespeichert: now_ms,
+            naechste_stadt: naechste,
+            staedte: staedte
+                .iter()
+                .map(|s| {
+                    let sim = lock(&s.sim);
+                    SavedCity {
+                        id: s.id,
+                        name: sim.cfg.stadt_name.clone(),
+                        stand: sim.serialize(),
+                    }
+                })
+                .collect(),
+        })
+    }
+
+    /// Speichert alle Städte. Ein Fehler pausiert die Welt. Ohne Stadt gibt es
+    /// nichts zu speichern (`Ok(None)`).
+    pub fn save(&self, now_ms: i64) -> Result<Option<SaveMeta>, String> {
+        let _one = guard(&self.save_lock);
+        let Some(world) = self.snapshot(now_ms) else {
+            return Ok(None);
+        };
+        match storage::save_world(&self.data_dir, &world) {
+            Ok((meta, info)) => {
+                storage::retire_legacy(&self.data_dir);
+                self.log(&format!(
+                    "[speichern] {} ({} KB in {} ms)",
+                    meta.datei,
+                    info.bytes / 1024,
+                    info.ms
+                ));
+                guard(&self.speicher).letzte = Some(meta.clone());
+                Ok(Some(meta))
+            }
+            Err(e) => {
+                let msg = format!("Speichern fehlgeschlagen: {e}");
+                self.log(&format!("[speichern] {msg} – alle Städte pausieren"));
+                guard(&self.speicher).pausiert = Some(msg.clone());
+                Err(msg)
+            }
+        }
+    }
+
+    /// Regelmäßiges Speichern: während einer Pause kein weiterer Versuch.
+    pub fn save_if_running(&self, now_ms: i64) {
+        if !self.pausiert() {
+            let _ = self.save(now_ms);
+        }
+    }
+
+    /// „Fortsetzen“: versucht sofort zu speichern; erst bei Erfolg geht es weiter.
+    pub fn fortsetzen(&self, now_ms: i64) -> Result<Option<SaveMeta>, String> {
+        let meta = self.save(now_ms)?;
+        guard(&self.speicher).pausiert = None;
+        self.log("[speichern] Fortsetzen: Städte laufen weiter");
+        Ok(meta)
+    }
+
+    /// Lädt einen Stand aus der Liste. Der aktuelle Stand wird vorher gespeichert,
+    /// damit nichts verloren geht (der gewählte ist dann schon im Speicher).
+    pub fn laden(&self, datei: &str, now_ms: i64) -> Result<(), String> {
+        let world = storage::load_save(&self.data_dir, datei, &self.cfg.stadt_name, now_ms)?;
+        if !self.pausiert() {
+            self.save(now_ms)?;
+        }
+        self.restore(world);
+        self.log(&format!("[speichern] {datei} geladen"));
+        Ok(())
+    }
+
+    /// Alle Städte beenden und zur Gründung zurück; vorher speichern.
+    pub fn neu_beginnen(&self, now_ms: i64) -> Result<(), String> {
+        if !self.pausiert() {
+            self.save(now_ms)?;
+        }
+        self.clear();
+        guard(&self.speicher).pausiert = None;
+        self.log("[welt] alle Städte beendet, Einrichtung wartet auf die Gründung");
+        Ok(())
+    }
+}
+
+/// Thread-CPU-Zeit in Mikrosekunden (für die Aufteilung der CPU auf die Städte).
+pub fn thread_cpu_us() -> u64 {
+    // SAFETY: clock_gettime schreibt nur in die übergebene Struktur.
+    unsafe {
+        let mut ts: libc::timespec = std::mem::zeroed();
+        if libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) != 0 {
+            return 0;
+        }
+        (ts.tv_sec as u64) * 1_000_000 + (ts.tv_nsec as u64) / 1_000
+    }
+}
+
+/// Takt aller Städte in einem Thread.
+pub struct Takt {
+    tickers: BTreeMap<u32, Ticker>,
+    /// CPU-Zeit je Stadt (eigene Rechenzeit plus gleicher Anteil am Rest des Prozesses)
+    cpu: BTreeMap<u32, u64>,
+    last_proc: u64,
+    last_threads: u64,
+    last_save: i64,
+    was_paused: bool,
+    last_ping: i64,
+}
+
+/// SSE-Nachricht zur Pause durch einen Speicherfehler.
+pub fn pause_frame(fehler: Option<&str>) -> Bytes {
+    json_frame(
+        "pause",
+        &json!({ "pausiert": fehler.is_some(), "fehler": fehler }),
+    )
+}
+
+impl Takt {
+    pub fn new(now_ms: i64, proc_cpu: u64) -> Self {
+        Self {
+            tickers: BTreeMap::new(),
+            cpu: BTreeMap::new(),
+            last_proc: proc_cpu,
+            last_threads: 0,
+            last_save: now_ms,
+            was_paused: false,
+            last_ping: now_ms,
+        }
+    }
+
+    /// Pause bis zum nächsten Takt: die kürzeste aller Städte.
+    pub fn sleep_ms(&self) -> u64 {
+        self.tickers
+            .values()
+            .map(|t| t.tick_ms())
+            .min()
+            .unwrap_or(500)
+    }
+
+    /// Ein Takt für alle Städte. Liefert `true`, wenn jetzt gespeichert werden soll.
+    pub fn run(
+        &mut self,
+        welt: &Welt,
+        now: i64,
+        proc_cpu: u64,
+        wall_us: u64,
+        thread_cpu: &dyn Fn() -> u64,
+    ) -> bool {
+        let staedte = welt.staedte();
+        self.tickers
+            .retain(|id, _| staedte.iter().any(|s| s.id == *id));
+        self.cpu.retain(|id, _| staedte.iter().any(|s| s.id == *id));
+        for s in &staedte {
+            self.cpu.entry(s.id).or_insert(0);
+            let cpu = self.cpu[&s.id];
+            self.tickers
+                .entry(s.id)
+                .or_insert_with(|| Ticker::new(now, cpu, wall_us));
+        }
+        let pause = welt.speicherstand().pausiert;
+        if let Some(fehler) = &pause {
+            if !self.was_paused || now - self.last_ping > HEARTBEAT_MS {
+                let frame = if self.was_paused {
+                    Bytes::from_static(PING.as_bytes())
+                } else {
+                    pause_frame(Some(fehler))
+                };
+                for s in &staedte {
+                    s.hub.send(frame.clone());
+                }
+                self.last_ping = now;
+            }
+            self.was_paused = true;
+            self.last_proc = proc_cpu;
+            self.last_threads = 0;
+            return false;
+        }
+        if self.was_paused {
+            self.was_paused = false;
+            self.last_save = now;
+            for s in &staedte {
+                if let Some(t) = self.tickers.get_mut(&s.id) {
+                    t.resync(now);
+                }
+                s.hub.send(pause_frame(None));
+            }
+        }
+        // CPU des restlichen Prozesses (Webserver, Speichern) gleich verteilen
+        let rest = proc_cpu
+            .saturating_sub(self.last_proc)
+            .saturating_sub(self.last_threads);
+        let share = rest / staedte.len().max(1) as u64;
+        self.last_proc = proc_cpu;
+        let mut threads = 0;
+        for s in &staedte {
+            let Some(ticker) = self.tickers.get_mut(&s.id) else {
+                continue;
+            };
+            let acc = self.cpu.entry(s.id).or_insert(0);
+            *acc += share;
+            let t0 = thread_cpu();
+            let mut sim = lock(&s.sim);
+            let out = ticker.tick(&mut sim, now, *acc, wall_us);
+            // unter der Sperre senden: neue Clients bekommen nichts doppelt
+            for f in out.frames {
+                s.hub.send(f);
+            }
+            drop(sim);
+            let used = thread_cpu().saturating_sub(t0);
+            *acc += used;
+            threads += used;
+        }
+        self.last_threads = threads;
+        if !staedte.is_empty() && now - self.last_save >= welt.einstellungen().intervall_ms() {
+            self.last_save = now;
+            return true;
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::testutil::cfg;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("citysim-welt-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn welt(name: &str) -> Welt {
+        let mut c = cfg(7);
+        c.start_einwohner = 8;
+        let ram = RamBereich {
+            min_mb: 100.0,
+            max_mb: 300.0,
+        };
+        let mut e = Einstellungen::vorgabe(&c, ram);
+        for v in &mut e.vorlagen {
+            v.einwohner = 50;
+        }
+        Welt::new(
+            c,
+            temp_dir(name),
+            ram,
+            e,
+            Box::new(crate::sim::testutil::quiet_sim),
+            Arc::new(|_| {}),
+        )
+    }
+
+    fn gruende(w: &Welt, n: u32) {
+        let mut e = w.einstellungen();
+        e.start_staedte = n;
+        w.set_einstellungen(e).unwrap();
+        w.gruenden().unwrap();
+    }
+
+    const T0: i64 = 1_765_368_000_000;
+
+    mod gruenden {
+        use super::*;
+
+        #[test]
+        fn founds_the_start_cities_with_their_templates() {
+            let w = welt("found");
+            let mut e = w.einstellungen();
+            e.vorlagen[1].name = "Zweite".into();
+            e.vorlagen[1].wirtschaft = "kommunismus".into();
+            w.set_einstellungen(e).unwrap();
+            gruende(&w, 2);
+            let infos = w.infos();
+            assert_eq!(infos.len(), 2);
+            assert_eq!((infos[0].id, infos[1].id), (1, 2));
+            assert_eq!(infos[1].name, "Zweite");
+            assert_eq!(infos[1].wirtschaft, "kommunismus");
+            assert!(infos[0].einwohner >= 40);
+            let a = lock(&w.stadt(Some(1)).unwrap().sim).seed;
+            let b = lock(&w.stadt(Some(2)).unwrap().sim).seed;
+            assert_ne!(a, b, "jede Stadt hat ihre eigene Karte");
+        }
+
+        #[test]
+        fn refuses_while_cities_run() {
+            let w = welt("found-twice");
+            gruende(&w, 1);
+            assert!(w.gruenden().is_err());
+            assert_eq!(w.anzahl(), 1);
+        }
+    }
+
+    mod apply_limits {
+        use super::*;
+
+        #[test]
+        fn splits_cpu_and_population_between_cities() {
+            let w = welt("limits");
+            gruende(&w, 2);
+            let e = w.einstellungen();
+            for s in w.staedte() {
+                let sim = lock(&s.sim);
+                assert_eq!(sim.cfg.cpu_limit_prozent, e.cpu_prozent / 2.0);
+                assert_eq!(sim.cfg.max_einwohner, e.max_einwohner_je_stadt(2));
+            }
+        }
+
+        #[test]
+        fn test_tempo_only_with_a_single_city() {
+            let w = welt("tempo");
+            gruende(&w, 1);
+            {
+                let s = w.stadt(None).unwrap();
+                let mut sim = lock(&s.sim);
+                assert!(sim.cfg.test_tempo);
+                sim.set_tempo(100).unwrap();
+            }
+            let mut c = w.city_config(&w.einstellungen().vorlagen[1], 2);
+            c.start_einwohner = 8;
+            let mut sim = crate::sim::testutil::quiet_sim(c);
+            sim.init(None);
+            w.add(sim);
+            for s in w.staedte() {
+                let sim = lock(&s.sim);
+                assert!(!sim.cfg.test_tempo);
+                assert_eq!(sim.tempo, 1);
+            }
+        }
+    }
+
+    mod save {
+        use super::*;
+
+        #[test]
+        fn saves_all_cities_in_one_file_and_restores_them() {
+            let w = welt("save");
+            gruende(&w, 2);
+            let meta = w.save(T0).unwrap().unwrap();
+            assert_eq!(meta.staedte.len(), 2);
+            assert_eq!(w.speicherstand().letzte, Some(meta.clone()));
+            w.clear();
+            assert_eq!(w.anzahl(), 0);
+            w.laden(&meta.datei, T0 + 1).unwrap();
+            assert_eq!(w.anzahl(), 2);
+            assert_eq!(w.infos()[1].name, "Weststadt");
+            let neu = {
+                let mut c = w.cfg.clone();
+                c.start_einwohner = 8;
+                let mut sim = crate::sim::testutil::quiet_sim(c);
+                sim.init(None);
+                w.add(sim).id
+            };
+            assert_eq!(neu, 3, "Nummern laufen nach dem Laden weiter");
+        }
+
+        #[test]
+        fn failure_pauses_and_stops_further_attempts() {
+            let w = welt("save-fail");
+            gruende(&w, 1);
+            // eine Datei an der Stelle des Ordners verhindert das Speichern
+            std::fs::write(w.data_dir.join(storage::SAVE_DIR), b"x").unwrap();
+            let err = w.save(T0).unwrap_err();
+            assert!(err.contains("Speichern fehlgeschlagen"));
+            assert!(w.pausiert());
+            std::fs::remove_file(w.data_dir.join(storage::SAVE_DIR)).unwrap();
+            w.save_if_running(T0 + 1);
+            assert!(
+                storage::list_saves(&w.data_dir).is_empty(),
+                "kein neuer Versuch"
+            );
+            w.fortsetzen(T0 + 2).unwrap();
+            assert!(!w.pausiert());
+            assert_eq!(storage::list_saves(&w.data_dir).len(), 1);
+        }
+
+        #[test]
+        fn nothing_to_save_without_cities() {
+            let w = welt("save-empty");
+            assert_eq!(w.save(T0).unwrap(), None);
+            assert!(!w.gegruendet());
+        }
+    }
+
+    mod neu_beginnen {
+        use super::*;
+
+        #[test]
+        fn saves_then_stops_all_cities() {
+            let w = welt("restart");
+            gruende(&w, 1);
+            w.neu_beginnen(T0).unwrap();
+            assert_eq!(w.anzahl(), 0);
+            assert_eq!(storage::list_saves(&w.data_dir).len(), 1);
+            assert!(w.gegruendet(), "Kennwort bleibt nötig");
+        }
+
+        #[test]
+        fn can_found_again_afterwards() {
+            let w = welt("restart-found");
+            gruende(&w, 1);
+            w.neu_beginnen(T0).unwrap();
+            w.gruenden().unwrap();
+            assert_eq!(w.anzahl(), 1);
+        }
+    }
+
+    mod takt {
+        use super::*;
+
+        #[test]
+        fn advances_every_city_and_asks_to_save_after_the_interval() {
+            let w = welt("takt");
+            gruende(&w, 2);
+            let mut t = Takt::new(0, 0);
+            assert!(!t.run(&w, 0, 0, 0, &|| 0));
+            assert!(!t.run(&w, 30_000, 0, 0, &|| 0));
+            for s in w.staedte() {
+                assert!(lock(&s.sim).sim_ms > 0.0);
+            }
+            let interval = w.einstellungen().intervall_ms();
+            assert!(t.run(&w, interval, 0, 0, &|| 0));
+            assert!(!t.run(&w, interval + 500, 0, 0, &|| 0));
+        }
+
+        #[test]
+        fn pause_freezes_time_and_resume_does_not_catch_up() {
+            let w = welt("takt-pause");
+            gruende(&w, 1);
+            let mut t = Takt::new(0, 0);
+            t.run(&w, 0, 0, 0, &|| 0);
+            guard(&w.speicher).pausiert = Some("Platte voll".into());
+            let s = w.stadt(None).unwrap();
+            let before = lock(&s.sim).sim_ms;
+            assert!(!t.run(&w, 10_000, 0, 0, &|| 0));
+            assert_eq!(lock(&s.sim).sim_ms, before, "Pause hält die Zeit an");
+            guard(&w.speicher).pausiert = None;
+            t.run(&w, 40_000, 0, 0, &|| 0);
+            t.run(&w, 40_500, 0, 0, &|| 0);
+            let rate = lock(&s.sim).rate();
+            let diff = lock(&s.sim).sim_ms - before;
+            assert!(
+                diff <= 500.0 * rate + 1e-6,
+                "nur die Zeit nach der Pause: {diff}"
+            );
+        }
+
+        #[test]
+        fn cpu_time_is_split_between_cities() {
+            let w = welt("takt-cpu");
+            gruende(&w, 2);
+            let mut t = Takt::new(0, 0);
+            let clock = std::cell::Cell::new(0u64);
+            let fake = || {
+                clock.set(clock.get() + 1_000);
+                clock.get()
+            };
+            t.run(&w, 0, 0, 0, &fake);
+            t.run(&w, 500, 10_000, 500_000, &fake);
+            // je Stadt 1.000 µs eigener Takt pro Runde; Rest 10.000 − 2.000 geteilt
+            assert_eq!(t.cpu[&1], 1_000 + 4_000 + 1_000);
+            assert_eq!(t.cpu[&2], t.cpu[&1]);
+        }
+    }
+}

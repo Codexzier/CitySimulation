@@ -1,7 +1,8 @@
-//! Simulationstakt und Leistungswächter.
+//! Simulationstakt und Leistungswächter einer Stadt.
 //!
-//! Der Takt rechnet die vergangene Zeit nach, sammelt Änderungen und Kennzahlen
-//! als fertige SSE-Nachrichten und meldet, wann gespeichert werden soll.
+//! Der Takt rechnet die vergangene Zeit nach und sammelt Änderungen und Kennzahlen
+//! als fertige SSE-Nachrichten. Wann gespeichert wird, entscheidet die Welt
+//! (`welt::Takt`), weil ein Spielstand alle Städte enthält.
 //! Der Leistungswächter misst die CPU-Zeit des Prozesses im Verhältnis zur
 //! Rechenleistung des Rechners. Wird die Grenze erreicht, drosselt sich die
 //! Simulation und es ziehen keine weiteren Einwohner zu.
@@ -18,7 +19,6 @@ use axum::body::Bytes;
 use serde_json::json;
 use std::time::Instant;
 
-pub const SAVE_INTERVAL_MS: i64 = 5 * 60_000;
 pub const STATS_INTERVAL_MS: i64 = 2_000;
 pub const HEARTBEAT_MS: i64 = 15_000;
 const MAX_GAP_MS: i64 = 60_000;
@@ -115,8 +115,6 @@ impl Governor {
 pub struct TickOut {
     /// fertige SSE-Nachrichten in Sendereihenfolge
     pub frames: Vec<Bytes>,
-    /// Spielstand jetzt speichern
-    pub save: bool,
 }
 
 /// Zeitsteuerung des Takts (Wanduhr in Millisekunden).
@@ -124,7 +122,6 @@ pub struct TickOut {
 pub struct Ticker {
     last_tick: i64,
     last_stats: i64,
-    last_save: i64,
     last_heartbeat: i64,
     pub governor: Governor,
     /// letzter Takt hat sein Budget aufgebraucht
@@ -142,7 +139,6 @@ impl Ticker {
         Self {
             last_tick: now_ms,
             last_stats: 0,
-            last_save: now_ms,
             last_heartbeat: now_ms,
             governor: Governor::new(cpu_us, wall_us),
             behind: false,
@@ -151,6 +147,12 @@ impl Ticker {
             win_rate: 0.0,
             budget_override: None,
         }
+    }
+
+    /// Nach einer Pause weiterlaufen, ohne die Pausenzeit nachzurechnen.
+    pub fn resync(&mut self, now_ms: i64) {
+        self.last_tick = now_ms;
+        self.last_heartbeat = now_ms;
     }
 
     /// Pause bis zum nächsten Takt.
@@ -225,10 +227,6 @@ impl Ticker {
         if now - self.last_heartbeat > HEARTBEAT_MS {
             out.frames.push(Bytes::from_static(PING.as_bytes()));
             self.last_heartbeat = now;
-        }
-        if now - self.last_save > SAVE_INTERVAL_MS {
-            self.last_save = now;
-            out.save = true;
         }
         out
     }
@@ -417,7 +415,6 @@ mod tests {
                     .unwrap();
             assert_eq!(json["real"], 1_000_500);
             assert!(json["stats"]["einwohner"].as_u64().unwrap() >= 8);
-            assert!(!out.save);
         }
 
         #[test]
@@ -471,7 +468,7 @@ mod tests {
         }
 
         #[test]
-        fn requests_save_after_five_minutes_and_pings_when_idle() {
+        fn pings_when_idle() {
             let mut s = sim(3);
             let mut t = Ticker::new(0, 0, 0);
             t.tick(&mut s, 0, 0, 0);
@@ -479,8 +476,7 @@ mod tests {
             t.last_stats = i64::MAX / 2;
             s.outbox.clear();
             t.last_heartbeat = 0;
-            let out = t.tick(&mut s, SAVE_INTERVAL_MS + 1, 0, 0);
-            assert!(out.save);
+            let out = t.tick(&mut s, HEARTBEAT_MS + 1, 0, 0);
             let has_ping = out.frames.iter().any(|f| f.as_ref() == PING.as_bytes());
             let has_d = out
                 .frames
@@ -488,6 +484,32 @@ mod tests {
                 .map(text)
                 .any(|f| f.starts_with("event: d\n"));
             assert!(has_ping || has_d, "Herzschlag oder Daten nach 15 s Ruhe");
+        }
+
+        #[test]
+        fn resync_skips_the_paused_time() {
+            let mut s = sim(3);
+            s.cfg.zeitraffer = 1.0;
+            let mut t = Ticker::new(0, 0, 0);
+            t.tick(&mut s, 0, 0, 0);
+            t.resync(50_000);
+            let before = s.sim_ms;
+            t.tick(&mut s, 50_500, 0, 0);
+            assert!(
+                (s.sim_ms - before - 500.0).abs() < 1e-6,
+                "nur 500 ms nach der Pause"
+            );
+        }
+
+        #[test]
+        fn without_resync_a_gap_is_recalculated() {
+            let mut s = sim(3);
+            s.cfg.zeitraffer = 1.0;
+            let mut t = Ticker::new(0, 0, 0);
+            t.tick(&mut s, 0, 0, 0);
+            let before = s.sim_ms;
+            t.tick(&mut s, 20_000, 0, 0);
+            assert!((s.sim_ms - before - 20_000.0).abs() < 1e-6);
         }
 
         #[test]

@@ -224,7 +224,7 @@ impl Simulation {
     /// Lädt den Spielstand oder gründet eine neue Stadt.
     pub fn init(&mut self, saved: Option<state::SavedState>) {
         if let Some(s) = saved {
-            if s.version == state::STATE_VERSION {
+            if state::supported_version(s.version) {
                 match self.restore(s) {
                     Ok(()) => {
                         (self.log)(&format!(

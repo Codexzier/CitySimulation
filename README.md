@@ -54,18 +54,19 @@ deutlich schneller beim Bauen und hält das häufige Schreiben besser aus.
    ```
 4. Auf dem Pi im Projektordner ohne `--build` starten: `docker compose up -d`
 
-Der Spielstand liegt in `./data/stadt.json.gz` und wird alle 5 Minuten sowie beim
-Stoppen (`docker compose down`) gespeichert. Nach einem Neustart läuft die Stadt dort
-weiter, wo sie aufgehört hat.
-Ein Spielstand der Node-Fassung (`FirstSimulation`) wird unverändert übernommen.
-`START_EINWOHNER` wirkt nur bei einer neuen Stadt. Für eine neue Stadt den Spielstand
-beiseitelegen:
+Der Spielstand (Version 4) enthält alle Städte in einer Datei. Jeder Speichervorgang
+schreibt einen neuen Stand mit Zeitstempel nach `./data/spielstaende/welt-<Zeit>.json.gz`;
+die letzten 10 Stände bleiben als Sicherung. Gespeichert wird alle 60 Minuten
+(`SPEICHER_MINUTEN`, 1–240) und beim Stoppen (`docker compose down`). Nach einem
+Neustart laufen die Städte dort weiter, wo sie aufgehört haben.
 
-```bash
-docker compose down
-mv data/stadt.json.gz data/stadt-alt.json.gz
-docker compose up -d
-```
+Ein Spielstand der Version 3 (`./data/stadt.json.gz`, auch aus der Node-Fassung
+`FirstSimulation`) wird beim Start übernommen und als Stadt 1 weitergeführt; nach dem
+ersten Speichern heißt die alte Datei `stadt-v3.json.gz`.
+
+Schlägt das Speichern fehl (z. B. Speicherkarte voll), pausieren alle Städte sofort und
+es gibt keinen weiteren Speicherversuch. Nach der Behebung setzt „Fortsetzen“ auf der
+Einrichtungsseite die Städte fort und speichert sofort.
 
 ### Swap einrichten
 
@@ -538,11 +539,13 @@ Assets/                      Kenney-Pakete (ZIP), werden beim Bauen entpackt
 scripts/prepare-assets.mjs   wählt die benötigten Modelle aus und komprimiert sie
 scripts/upload-ergebnisse.sh täglicher Upload ins Ergebnis-Repository (Cron)
 src/main.rs                  Start, Takt-Thread, Speichern, Export-Zeitplan, Beenden
+src/server/welt.rs           alle Städte, gemeinsamer Takt, Speichern mit Pause bei Fehlern
+src/server/storage.rs        Spielstand v4 mit 10 Sicherungen, Migration aus v3
+src/server/settings.rs       Einstellungen der Einrichtungsseite (einstellungen.json)
 src/config.rs                Einstellungen aus Umgebungsvariablen
-src/server/http.rs           Abfragen (/api/…) und Live-Datenstrom (/events)
+src/server/http.rs           Abfragen (/api/…), Live-Datenstrom (/events), /stadt/<nr>/
 src/server/hub.rs            Verteilung der Server-Sent Events an alle Browser
 src/server/ticker.rs         Takt und Leistungswächter
-src/server/storage.rs        Spielstand (gzip-JSON, Format v3)
 src/server/export.rs         täglicher JSON-/SVG-Export
 src/server/web.rs            Ausliefern von client/ und build/
 src/sim/world.rs             Karte: Blöcke, Grundstücke, Viertel, Straßenbau

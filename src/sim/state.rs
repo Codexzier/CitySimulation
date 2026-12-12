@@ -1,4 +1,6 @@
-//! Spielstand: Speichern und Laden im bisherigen Format (Version 3, JSON).
+//! Spielstand einer Stadt (JSON). Ab Version 4 liegt er mit allen Städten in einer
+//! Weltdatei (`server::storage::SavedWorld`); der Inhalt je Stadt ist derselbe wie in
+//! Version 3, daher lädt ein v3-Stand unverändert (Migration = Einpacken in die Welt).
 //!
 //! Spielstände der Node-Fassung laden unverändert. Neu sind die optionalen Felder
 //! `wetter` (Zustand des Zufallswetters), `versorgung` (Lager, Müll, Bilanzen) und
@@ -30,7 +32,12 @@ use crate::util::rng::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const STATE_VERSION: u32 = 3;
+pub const STATE_VERSION: u32 = 4;
+
+/// Versionen, die `Simulation::init` lädt (3 = Node-Fassung und Rust bis M5).
+pub fn supported_version(v: u32) -> bool {
+    v == 3 || v == STATE_VERSION
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
