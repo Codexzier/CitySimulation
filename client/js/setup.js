@@ -240,7 +240,7 @@ async function apiLaden() {
       const op = ops.get;
       const params = (op.parameters || []).map((p) => `<li><code>${esc(p.name)}</code> (${esc(p.in)}) – ${esc(p.description || '')}</li>`).join('');
       const felder = op['x-felder'] ? `<li>${esc(op['x-felder'])}</li>` : '';
-      return `<div class="endpunkt"><span class="methode">GET</span><span class="pfad">/api/v1${esc(pfad)}</span>
+      return `<div class="endpunkt"><span class="methode">GET</span><span class="pfad">/api/v1${pfad === "/" ? "" : esc(pfad)}</span>
         <div>${esc(op.summary)}</div>
         ${op.description ? `<div class="sub">${esc(op.description)}</div>` : ''}
         ${params || felder ? `<ul>${params}${felder}</ul>` : ''}</div>`;

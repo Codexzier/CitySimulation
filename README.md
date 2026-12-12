@@ -508,6 +508,33 @@ Für Bildschirmfotos kann die Beleuchtung im Browser fest eingestellt werden:
 `http://<pi>:8080/?tageszeit=12` (und `&wetter=regen|schnee|nebel|klar` für das Wetterbild).
 Mit `?quader=1` zeigt nur dieser Browser alle Gebäude als Quader.
 
+## Lesende API (`/api/v1`)
+
+Für VR-Openworld und andere Anwendungen, die die Stadt mit eigenen Modellen nachbauen.
+Die API liefert nur Daten (Katalogschlüssel, Stufe, Position, Drehung, Wege), keine Modelle,
+und bleibt stabil, wenn sich die Browser-Ansicht ändert.
+
+| Aufruf | Inhalt |
+|---|---|
+| `GET /api/v1` | Version, Endpunkte, Serverzeit |
+| `GET /api/v1/katalog` | Gebäude-, Gelände-, Fahrzeug-, Figuren- und Emote-Typen mit Grundfläche |
+| `GET /api/v1/staedte` | alle Städte mit Status, Einwohnern, Wirtschaftsart |
+| `GET /api/v1/staedte/{id}/karte` | Raster Kachel für Kachel, Viertel, Park, Gleise |
+| `GET /api/v1/staedte/{id}/gebaeude` | Gebäude mit Typ, Stufe, x, z, Drehung, Bewohnern, Arbeitern |
+| `GET /api/v1/staedte/{id}/verkehr` | Linien mit Gleisverlauf, Haltestellen und Fahrplan |
+| `GET /api/v1/staedte/{id}/zustand` | Uhr, Tag, Jahreszeit, Nacht, Wetter, Luft, Kennzahlen |
+| `GET /api/v1/staedte/{id}/personen/{pid}` | Lebenslauf einer Person |
+| `GET /api/v1/staedte/{id}/strom` | Live-Datenstrom: gebaeude, abriss, figur, figur_weg, emote, wetter, uhr, meldung, strassen, verkehr |
+| `GET /api/v1/beschreibung` | Beschreibung im OpenAPI-Format |
+
+- Nur lesend: andere Methoden als `GET` ergeben 405. CORS ist offen.
+- Mit `API_SCHLUESSEL` braucht jeder Aufruf die Kopfzeile `X-Api-Schluessel` (oder
+  `?schluessel=` für den Datenstrom im Browser).
+- Koordinaten in Kacheln, Mitte der Karte = (0, 0); Drehung in Grad. Alle Zeiten sind
+  Serverzeit in Millisekunden; Bewegungen kommen als Wegstrecke mit Startzeit und Dauer.
+- Die Reiter „API-Beschreibung“ und „API Prompt“ der Einrichtungsseite zeigen die
+  Beschreibung lesbar und einen Prompt zum Kopieren für den KI-Assistenten in VR-Openworld.
+
 ## Täglicher Upload auf GitHub
 
 Die Simulation schreibt jeden Tag um `EXPORT_ZEIT` die Ergebnisse nach `./data/export/`
@@ -577,6 +604,7 @@ src/server/welt.rs           alle Städte, gemeinsamer Takt, Speichern mit Pause
 src/server/storage.rs        Spielstand v4 mit 10 Sicherungen, Migration aus v3
 src/server/settings.rs       Einstellungen der Einrichtungsseite (einstellungen.json)
 src/server/setup.rs          Abfragen der Einrichtungsseite (/api/einrichtung/…)
+src/server/api_v1.rs         lesende API /api/v1 mit OpenAPI-Beschreibung und Datenstrom
 client/einrichtung.html      Einrichtungsseite (js/setup.js, css/einrichtung.css)
 src/config.rs                Einstellungen aus Umgebungsvariablen
 src/server/http.rs           Abfragen (/api/…), Live-Datenstrom (/events), /stadt/<nr>/

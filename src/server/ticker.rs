@@ -115,6 +115,8 @@ impl Governor {
 pub struct TickOut {
     /// fertige SSE-Nachrichten in Sendereihenfolge
     pub frames: Vec<Bytes>,
+    /// dieselben Änderungen im Format der lesenden API (nur mit Zuhörern)
+    pub v1: Vec<Bytes>,
 }
 
 /// Zeitsteuerung des Takts (Wanduhr in Millisekunden).
@@ -132,6 +134,8 @@ pub struct Ticker {
     win_rate: f64,
     /// fester Budgetwert für Tests
     pub budget_override: Option<f64>,
+    /// Nachrichten auch für den API-Datenstrom erzeugen
+    pub v1: bool,
 }
 
 impl Ticker {
@@ -146,6 +150,7 @@ impl Ticker {
             win_real: 0,
             win_rate: 0.0,
             budget_override: None,
+            v1: false,
         }
     }
 
@@ -200,10 +205,16 @@ impl Ticker {
         if sim.weather_changed {
             sim.weather_changed = false;
             out.frames.push(json_frame("w", sim.current_weather()));
+            if self.v1 {
+                out.v1.push(json_frame("wetter", sim.current_weather()));
+            }
         }
         let mut events = std::mem::take(&mut sim.outbox);
         if !sim.figuren_sichtbar() {
             events.retain(|e| !is_figure_event(e));
+        }
+        if self.v1 {
+            out.v1.extend(super::api_v1::translate(sim, &events, now));
         }
         if !events.is_empty() {
             let data = json!({ "sim": round(sim.sim_ms) as i64, "real": now, "ev": events });
@@ -222,6 +233,10 @@ impl Ticker {
             self.win_real = 0;
             let data = json!({ "sim": round(sim.sim_ms) as i64, "real": now, "stats": sim.compute_stats() });
             out.frames.push(json_frame("s", &data));
+            if self.v1 {
+                out.v1
+                    .push(json_frame("uhr", &super::api_v1::uhr(sim, now)));
+            }
             self.last_heartbeat = now;
         }
         if now - self.last_heartbeat > HEARTBEAT_MS {

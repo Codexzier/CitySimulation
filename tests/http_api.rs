@@ -579,3 +579,145 @@ async fn save_error_pauses_until_continue_succeeds() {
     assert!(v["speicher"]["pausiert"].is_null());
     assert_eq!(v["spielstaende"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn api_v1_is_read_only_with_open_cors() {
+    let a = app("v1-read");
+    let res = call(&a, "/api/v1", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    let v = json(res).await;
+    assert_eq!(v["version"], "1.0");
+    assert!(v["serverzeit"].as_i64().unwrap() > 0);
+    assert_eq!(v["endpunkte"].as_array().unwrap().len(), 10);
+    let res = post(&a, "/api/v1/staedte", "{}").await;
+    assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    let res = post(&a, "/api/v1", "{}").await;
+    assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+    let req = Request::builder()
+        .method("OPTIONS")
+        .uri("/api/v1/katalog")
+        .body(Body::empty())
+        .unwrap();
+    let res = a.router.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert!(res.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS]
+        .to_str()
+        .unwrap()
+        .contains("X-Api-Schluessel"));
+    let res = call(&a, "/api/v1/gibtsnicht", &[]).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn api_v1_serves_city_data() {
+    let a = app("v1-data");
+    let v = json(call(&a, "/api/v1/staedte", &[]).await).await;
+    assert_eq!(v["staedte"][0]["id"], 1);
+    assert_eq!(v["staedte"][0]["name"], "Teststadt");
+    let v = json(call(&a, "/api/v1/staedte/1/gebaeude", &[]).await).await;
+    let g = &v["gebaeude"][0];
+    assert!(g["typ"].is_string() && g["x"].is_number() && g["drehung"].is_number());
+    let v = json(call(&a, "/api/v1/staedte/1/karte", &[]).await).await;
+    assert!(v["raster"].as_array().unwrap().len() > 20);
+    let v = json(call(&a, "/api/v1/staedte/1/verkehr", &[]).await).await;
+    assert_eq!(v["linien"][0]["typ"], "zug_ring");
+    let v = json(call(&a, "/api/v1/staedte/1/zustand", &[]).await).await;
+    assert!(v["uhr"]["uhr"].is_string());
+    let pid = *a.sim.lock().unwrap().residents.keys().next().unwrap();
+    let res = call(&a, &format!("/api/v1/staedte/1/personen/{pid}"), &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = call(&a, "/api/v1/staedte/1/personen/999999", &[]).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let res = call(&a, "/api/v1/staedte/7/karte", &[]).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let v = json(call(&a, "/api/v1/katalog", &[]).await).await;
+    assert!(v["gebaeude"].as_array().unwrap().len() > 20);
+    let v = json(call(&a, "/api/v1/beschreibung", &[]).await).await;
+    assert_eq!(v["openapi"], "3.0.3");
+}
+
+#[tokio::test]
+async fn api_v1_key_is_required_when_set() {
+    let cfg = Config {
+        seed: Some(42),
+        start_einwohner: 8,
+        api_schluessel: Some("abc".into()),
+        ..Config::default()
+    };
+    let dir = std::env::temp_dir().join(format!("citysim-api-key-{}", std::process::id()));
+    let welt = empty_world(&cfg, &dir);
+    let mut sim = Simulation::new(cfg, Box::new(test_clock()), Box::new(|_| {}));
+    sim.init(None);
+    welt.add(sim);
+    let r = router(AppState::new(
+        StaticFiles::new(&PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+        welt,
+    ));
+    let get = |p: &str, key: Option<&str>| {
+        let mut b = Request::builder().uri(p);
+        if let Some(k) = key {
+            b = b.header("X-Api-Schluessel", k);
+        }
+        r.clone().oneshot(b.body(Body::empty()).unwrap())
+    };
+    let res = get("/api/v1/staedte", None).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    assert_eq!(
+        get("/api/v1/staedte", Some("falsch"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get("/api/v1/staedte", Some("abc")).await.unwrap().status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        get("/api/v1/staedte?schluessel=abc", None)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        get("/api/status", None).await.unwrap().status(),
+        StatusCode::OK,
+        "Ansicht ohne Schlüssel"
+    );
+}
+
+#[tokio::test]
+async fn api_v1_stream_sends_clock_then_changes_in_api_format() {
+    use citysimulation::server::welt::Takt;
+    let a = app("v1-strom");
+    let res = call(&a, "/api/v1/staedte/1/strom", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let mut body = res.into_body().into_data_stream();
+    let mut text = String::new();
+    while !text.contains("event: wetter") {
+        let chunk = body.next().await.unwrap().unwrap();
+        text.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    assert!(text.contains("event: uhr"));
+    let mut takt = Takt::new(0, 0);
+    let mut t = 0;
+    let mut seen = String::new();
+    for _ in 0..80 {
+        t += 30_000;
+        takt.run(&a.welt, t, 0, 0, &|| 0);
+        while let Ok(Some(Ok(chunk))) =
+            tokio::time::timeout(std::time::Duration::from_millis(5), body.next()).await
+        {
+            seen.push_str(&String::from_utf8_lossy(&chunk));
+        }
+        if seen.contains("event: figur\n") {
+            break;
+        }
+    }
+    assert!(seen.contains("event: figur\n"), "Figuren im API-Format");
+    assert!(!seen.contains("event: a\n"), "keine Browser-Nachrichten");
+}

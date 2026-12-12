@@ -33,7 +33,21 @@ pub type WeltLog = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct Stadt {
     pub id: u32,
     pub sim: SharedSim,
+    /// Datenstrom der Browser-Ansicht
     pub hub: Hub,
+    /// Datenstrom der lesenden API (`/api/v1/staedte/<nr>/strom`)
+    pub hub_v1: Hub,
+}
+
+impl Stadt {
+    fn new(id: u32, sim: Simulation, hub_size: usize) -> Self {
+        Self {
+            id,
+            sim: Arc::new(Mutex::new(sim)),
+            hub: Hub::new(hub_size),
+            hub_v1: Hub::new(hub_size),
+        }
+    }
 }
 
 /// Zustand des Speicherns für die Einrichtungsseite.
@@ -153,11 +167,7 @@ impl Welt {
             let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
             let id = inner.naechste_id;
             inner.naechste_id += 1;
-            let stadt = Arc::new(Stadt {
-                id,
-                sim: Arc::new(Mutex::new(sim)),
-                hub: Hub::new(self.hub_size),
-            });
+            let stadt = Arc::new(Stadt::new(id, sim, self.hub_size));
             inner.staedte.push(stadt.clone());
             stadt
         };
@@ -205,13 +215,13 @@ impl Welt {
         for city in world.staedte {
             let mut c = self.cfg.clone();
             c.stadt_name = city.name;
+            // ein Spielstand behält sein System; so meldet der Start keinen Unterschied
+            if let Some(e) = &city.stand.wirtschaft {
+                c.wirtschaft = e.system;
+            }
             let mut sim = (self.make)(c);
             sim.init(Some(city.stand));
-            staedte.push(Arc::new(Stadt {
-                id: city.id,
-                sim: Arc::new(Mutex::new(sim)),
-                hub: Hub::new(self.hub_size),
-            }));
+            staedte.push(Arc::new(Stadt::new(city.id, sim, self.hub_size)));
         }
         {
             let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
@@ -236,6 +246,7 @@ impl Welt {
         };
         for s in old {
             s.hub.close();
+            s.hub_v1.close();
         }
     }
 
@@ -482,6 +493,7 @@ impl Takt {
                 };
                 for s in &staedte {
                     s.hub.send(frame.clone());
+                    s.hub_v1.send(Bytes::from_static(PING.as_bytes()));
                 }
                 self.last_ping = now;
             }
@@ -514,11 +526,15 @@ impl Takt {
             let acc = self.cpu.entry(s.id).or_insert(0);
             *acc += share;
             let t0 = thread_cpu();
+            ticker.v1 = s.hub_v1.clients() > 0;
             let mut sim = lock(&s.sim);
             let out = ticker.tick(&mut sim, now, *acc, wall_us);
             // unter der Sperre senden: neue Clients bekommen nichts doppelt
             for f in out.frames {
                 s.hub.send(f);
+            }
+            for f in out.v1 {
+                s.hub_v1.send(f);
             }
             drop(sim);
             let used = thread_cpu().saturating_sub(t0);
