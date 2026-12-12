@@ -531,6 +531,7 @@ und bleibt stabil, wenn sich die Browser-Ansicht ändert.
 | `GET /api/v1/staedte/{id}/gebaeude` | Gebäude mit Typ, Stufe, x, z, Drehung, Bewohnern, Arbeitern |
 | `GET /api/v1/staedte/{id}/verkehr` | Linien mit Gleisverlauf, Haltestellen und Fahrplan |
 | `GET /api/v1/staedte/{id}/zustand` | Uhr, Tag, Jahreszeit, Nacht, Wetter, Luft, Kennzahlen |
+| `GET /api/v1/staedte/{id}/anzeige` | Kurzfassung für kleine Anzeigen (TFT): Kennzahlen, Stadtlage und Raster mit Gebäudearten |
 | `GET /api/v1/staedte/{id}/personen/{pid}` | Lebenslauf einer Person |
 | `GET /api/v1/staedte/{id}/strom` | Live-Datenstrom: gebaeude, abriss, figur, figur_weg, emote, wetter, uhr, meldung, strassen, verkehr |
 | `GET /api/v1/beschreibung` | Beschreibung im OpenAPI-Format |

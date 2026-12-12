@@ -656,9 +656,9 @@ async fn api_v1_is_read_only_with_open_cors() {
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
     let v = json(res).await;
-    assert_eq!(v["version"], "1.0");
+    assert_eq!(v["version"], "1.1");
     assert!(v["serverzeit"].as_i64().unwrap() > 0);
-    assert_eq!(v["endpunkte"].as_array().unwrap().len(), 10);
+    assert_eq!(v["endpunkte"].as_array().unwrap().len(), 11);
     let res = post(&a, "/api/v1/staedte", "{}").await;
     assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
@@ -694,6 +694,13 @@ async fn api_v1_serves_city_data() {
     assert_eq!(v["linien"][0]["typ"], "zug_ring");
     let v = json(call(&a, "/api/v1/staedte/1/zustand", &[]).await).await;
     assert!(v["uhr"]["uhr"].is_string());
+    let v = json(call(&a, "/api/v1/staedte/1/anzeige", &[]).await).await;
+    assert_eq!(v["id"], 1);
+    assert_eq!(v["stadt"], "Teststadt");
+    assert!(v["karte"]["raster"].as_array().unwrap().len() > 20);
+    assert!(v["lage"]["text"].is_string());
+    let res = call(&a, "/api/v1/staedte/7/anzeige", &[]).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
     let pid = *a.sim.lock().unwrap().residents.keys().next().unwrap();
     let res = call(&a, &format!("/api/v1/staedte/1/personen/{pid}"), &[]).await;
     assert_eq!(res.status(), StatusCode::OK);

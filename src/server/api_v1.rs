@@ -15,7 +15,8 @@ use crate::server::hub::RETRY;
 use crate::server::ticker::json_frame;
 use crate::server::welt::Stadt;
 use crate::sim::catalog::{self, CATALOG};
-use crate::sim::model::{Building, Event};
+use crate::sim::disaster::Stufe;
+use crate::sim::model::{Building, BuildingKind, Event};
 use crate::sim::names::EMOTES;
 use crate::sim::transit::LineKind;
 use crate::sim::world::{BLOCK, DISTRICTS, MARGIN, PARK, PLOT};
@@ -29,7 +30,7 @@ use axum::Router;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub const VERSION: &str = "1.0";
+pub const VERSION: &str = "1.1";
 const PREFIX: &str = "/api/v1";
 
 /// Endpunkte (Pfad unter /api/v1, Kurzbeschreibung) – Quelle für `/api/v1` und OpenAPI.
@@ -41,6 +42,7 @@ const ENDPUNKTE: &[(&str, &str)] = &[
     ("/staedte/{id}/gebaeude", "alle Gebäude mit Typ, Stufe, Position, Drehung, Viertel, Bewohnern, Arbeitern"),
     ("/staedte/{id}/verkehr", "Linien (Ringbahn, Straßenbahn) mit Gleisverlauf, Haltestellen und Fahrplan"),
     ("/staedte/{id}/zustand", "Uhrzeit, Tag, Jahr, Jahreszeit, Tag oder Nacht, Wetter, Luftqualität, Kennzahlen"),
+    ("/staedte/{id}/anzeige", "Kurzfassung für kleine Anzeigen: wichtigste Kennzahlen und Karte mit Gebäudearten"),
     ("/staedte/{id}/personen/{pid}", "Lebenslauf einer Person wie im Lebenslauf-Fenster"),
     ("/staedte/{id}/strom", "Live-Datenstrom (Server-Sent Events): gebaeude, abriss, figur, figur_weg, emote, wetter, uhr, meldung, strassen, verkehr"),
     ("/beschreibung", "diese Beschreibung im OpenAPI-Format"),
@@ -56,6 +58,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/api/v1/staedte/{id}/gebaeude", get(gebaeude_route))
         .route("/api/v1/staedte/{id}/verkehr", get(verkehr_route))
         .route("/api/v1/staedte/{id}/zustand", get(zustand_route))
+        .route("/api/v1/staedte/{id}/anzeige", get(anzeige_route))
         .route("/api/v1/staedte/{id}/personen/{pid}", get(person_route))
         .route("/api/v1/staedte/{id}/strom", get(strom))
         .route("/api/v1/{*rest}", any(unbekannt))
@@ -252,6 +255,15 @@ async fn zustand_route(
     per_city(&st, &id, &headers, |s| Some(zustand(s))).await
 }
 
+async fn anzeige_route(
+    State(st): State<AppState>,
+    UrlPath(id): UrlPath<String>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    let nr = id.parse::<u32>().unwrap_or(0);
+    per_city(&st, &id, &headers, move |s| Some(anzeige(s, nr))).await
+}
+
 async fn person_route(
     State(st): State<AppState>,
     UrlPath((id, pid)): UrlPath<(String, String)>,
@@ -357,28 +369,7 @@ pub fn katalog() -> Value {
 /// Karte: Raster Kachel für Kachel, Viertel, Park und Gleise.
 pub fn karte(sim: &Simulation) -> Value {
     let w = &sim.world;
-    let rows: Vec<String> = (0..w.size)
-        .map(|j| {
-            (0..w.size)
-                .map(|i| {
-                    let k = j * w.size + i;
-                    if w.station[k] >= 0 {
-                        'H'
-                    } else if w.rail[k] > 0 {
-                        'G'
-                    } else if w.road_active[k] != 0 {
-                        'S'
-                    } else if w.typ[k] == PLOT {
-                        'B'
-                    } else if w.typ[k] == PARK {
-                        'P'
-                    } else {
-                        '.'
-                    }
-                })
-                .collect()
-        })
-        .collect();
+    let rows = raster(sim, false);
     let viertel: Vec<Value> = DISTRICTS
         .iter()
         .map(|d| {
@@ -412,6 +403,50 @@ pub fn karte(sim: &Simulation) -> Value {
         "viertel": viertel,
         "park": park,
         "gleise": gleise,
+    })
+}
+
+/// Raster Kachel für Kachel (eine Zeichenkette je Zeile). Mit `gebaeude` stehen auf
+/// bebauten Grundstücken die Gebäudearten W, I, V, O statt B.
+fn raster(sim: &Simulation, gebaeude: bool) -> Vec<String> {
+    let w = &sim.world;
+    (0..w.size)
+        .map(|j| {
+            (0..w.size)
+                .map(|i| {
+                    let k = j * w.size + i;
+                    if w.station[k] >= 0 {
+                        'H'
+                    } else if w.rail[k] > 0 {
+                        'G'
+                    } else if w.road_active[k] != 0 {
+                        'S'
+                    } else if w.typ[k] == PLOT {
+                        if gebaeude {
+                            art_auf(sim, k).unwrap_or('B')
+                        } else {
+                            'B'
+                        }
+                    } else if w.typ[k] == PARK {
+                        'P'
+                    } else {
+                        '.'
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Gebäudeart auf der Kachel `k`: W Wohnen, I Industrie, V Versorgung, O Öffentlich.
+fn art_auf(sim: &Simulation, k: usize) -> Option<char> {
+    let plot = usize::try_from(*sim.world.plot_of.get(k)?).ok()?;
+    let id = sim.world.plots.get(plot)?.building_id?;
+    Some(match sim.buildings.get(&id)?.kind {
+        BuildingKind::Wohnen => 'W',
+        BuildingKind::Industrie => 'I',
+        BuildingKind::Versorgung => 'V',
+        BuildingKind::Oeffentlich => 'O',
     })
 }
 
@@ -556,6 +591,73 @@ pub fn zustand(sim: &Simulation) -> Value {
         "luft": stats.get("luft"),
         "kennzahlen": stats,
     })
+}
+
+/// Kurzfassung für kleine Anzeigen (TFT am Raspberry Pi): nur die Werte, die dort
+/// stehen, und das Raster mit Gebäudearten. Klein genug für eine Abfrage alle paar
+/// Sekunden, ohne Gebäudeliste.
+pub fn anzeige(sim: &Simulation, id: u32) -> Value {
+    let now = sim.clock.now().timestamp_millis();
+    let st = sim.compute_stats();
+    let f = &st.forschung;
+    let w = &sim.world;
+    json!({
+        "id": id,
+        "stadt": sim.cfg.stadt_name,
+        "ausgestorben": st.leben.ausgestorben,
+        "uhr": uhr(sim, now),
+        "wetter": {
+            "typ": st.wetter.typ,
+            "text": st.wetter.text,
+            "temp": (st.wetter.temp * 10.0).round() / 10.0,
+        },
+        "einwohner": st.einwohner,
+        "arbeit": st.arbeit,
+        "unterwegs": st.unterwegs,
+        "zuhause": st.zuhause,
+        "luft": st.luft,
+        "forschung": {
+            "aktiv": f.aktiv,
+            "prozent": f.prozent,
+            "erforscht": f.erforscht,
+            "gesamt": f.gesamt,
+        },
+        "lage": lage(&st.katastrophen),
+        "kasse": sim.economy.kasse.round(),
+        "wirtschaft": st.wirtschaft.name,
+        "zufriedenheit": st.zufriedenheit,
+        "karte": {
+            "groesse": w.size,
+            "raster": raster(sim, true),
+            "legende": {
+                ".": "Land", "S": "Straße", "B": "freies Grundstück", "P": "Park",
+                "G": "Gleis", "H": "Bahnhof oder Haltestelle", "W": "Wohnen",
+                "I": "Industrie", "V": "Versorgung", "O": "Öffentlich"
+            },
+        },
+    })
+}
+
+/// Stadtlage wie in der Kopfleiste der Ansicht: laufende Katastrophen, sonst
+/// Vorwarnung, sonst ruhig.
+fn lage(k: &crate::sim::disaster::DisasterStats) -> Value {
+    let namen = |f: &dyn Fn(Stufe) -> bool| -> Vec<&str> {
+        k.lagen
+            .iter()
+            .filter(|l| f(l.stufe))
+            .map(|l| l.name)
+            .collect()
+    };
+    let laufend = namen(&|s| matches!(s, Stufe::Ausbruch | Stufe::Abklingen));
+    let warn = namen(&|s| s == Stufe::Vorwarnung);
+    let (stufe, text) = if !laufend.is_empty() {
+        ("ausbruch", laufend.join(", "))
+    } else if !warn.is_empty() {
+        ("vorwarnung", format!("Vorwarnung: {}", warn.join(", ")))
+    } else {
+        ("ruhig", "Ruhig".to_string())
+    };
+    json!({ "stufe": stufe, "text": text, "kranke_prozent": k.kranke_prozent })
 }
 
 /// Figur im Format der API (Weg mit Startzeit und Dauer in Serverzeit).
@@ -731,6 +833,10 @@ fn felder(p: &str) -> (&'static str, &'static str) {
             "Fahrzeug k: tau = ((jetzt − epoche) / 1000 + k · runde / fahrzeuge) mod runde Sekunden.",
         ),
         "/staedte/{id}/zustand" => ("stadt, uhr (uhr, tag, jahr, jahreszeit, nacht, tempo), wetter, luft, kennzahlen", ""),
+        "/staedte/{id}/anzeige" => (
+            "id, stadt, ausgestorben, uhr, wetter (typ, text, temp), einwohner, arbeit, unterwegs, zuhause, luft (index, text), forschung (aktiv, prozent, erforscht, gesamt), lage (stufe ruhig/vorwarnung/ausbruch, text, kranke_prozent), kasse, wirtschaft, zufriedenheit, karte (groesse, raster[], legende)",
+            "Für kleine Anzeigen wie den TFT am Raspberry Pi. Im Raster stehen auf bebauten Grundstücken W, I, V oder O statt B.",
+        ),
         "/staedte/{id}/personen/{pid}" => ("Lebenslauf: Name, Alter, Familie, Freunde, Gedankenverlauf, Arbeit, Wohnung", ""),
         "/staedte/{id}/strom" => (
             "Ereignisse: gebaeude (wie /gebaeude), abriss {id}, figur {id, typ, punkte[], t0, dauer, verkehrsmittel}, figur_weg {id}, emote {ziel, id, emote, dauer}, wetter, uhr, meldung {text, kategorie}, strassen {raster}, verkehr (neu laden)",
@@ -825,6 +931,116 @@ mod tests {
             assert_eq!(k["viertel"].as_array().unwrap().len(), 6);
             assert!(!k["park"].as_array().unwrap().is_empty());
             assert!(!k["viertel"][0]["bloecke"].as_array().unwrap().is_empty());
+        }
+    }
+
+    mod anzeige {
+        use super::*;
+
+        #[test]
+        fn grid_shows_building_kinds_on_built_plots() {
+            let s = sim(3);
+            let a = anzeige(&s, 1);
+            let all: String = a["karte"]["raster"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r.as_str().unwrap())
+                .collect();
+            assert_eq!(a["karte"]["groesse"], s.world.size);
+            assert_eq!(all.chars().count(), s.world.size * s.world.size);
+            assert!(
+                all.contains('W') && all.contains('I'),
+                "Wohnen und Industrie"
+            );
+            let b = s.buildings.values().next().unwrap();
+            let k = s.world.plots[b.plot].tiles[0];
+            let ch = all.chars().nth(k).unwrap();
+            assert!("WIVO".contains(ch), "Kachel {k} zeigt {ch}");
+        }
+
+        #[test]
+        fn has_every_value_of_the_display() {
+            let s = sim(3);
+            let a = anzeige(&s, 2);
+            assert_eq!(a["id"], 2);
+            assert_eq!(a["stadt"], "Teststadt");
+            assert_eq!(a["einwohner"], 8);
+            for key in [
+                "arbeit",
+                "unterwegs",
+                "kasse",
+                "zufriedenheit",
+                "wirtschaft",
+            ] {
+                assert!(a.get(key).is_some(), "{key}");
+            }
+            assert!(a["wetter"]["text"].is_string());
+            assert!(a["luft"]["text"].is_string());
+            assert!(a["forschung"]["gesamt"].as_u64().unwrap() > 0);
+            assert!(a["uhr"]["uhr"].is_string());
+        }
+
+        #[test]
+        fn plain_map_keeps_free_plot_letter() {
+            let s = sim(3);
+            let k = karte(&s);
+            let all: String = k["raster"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r.as_str().unwrap())
+                .collect();
+            assert!(!all.contains('W') && all.contains('B'));
+        }
+    }
+
+    mod lage {
+        use super::*;
+        use crate::sim::disaster::{Art, Lage};
+
+        fn with(stufen: &[(Art, Stufe)]) -> Value {
+            let mut s = sim(3);
+            for (art, stufe) in stufen {
+                s.disasters.lagen.insert(
+                    *art,
+                    Lage {
+                        stufe: *stufe,
+                        ..Lage::default()
+                    },
+                );
+            }
+            anzeige(&s, 1)["lage"].clone()
+        }
+
+        #[test]
+        fn calm_city_is_ruhig() {
+            let l = with(&[]);
+            assert_eq!(l["stufe"], "ruhig");
+            assert_eq!(l["text"], "Ruhig");
+        }
+
+        #[test]
+        fn running_disasters_win_over_warnings() {
+            let l = with(&[
+                (Art::Pandemie, Stufe::Ausbruch),
+                (Art::Stromausfall, Stufe::Abklingen),
+                (Art::Hungersnot, Stufe::Vorwarnung),
+            ]);
+            assert_eq!(l["stufe"], "ausbruch");
+            let text = l["text"].as_str().unwrap();
+            assert!(
+                text.contains("Pandemie") && text.contains("Stromausfall"),
+                "{text}"
+            );
+            assert!(!text.contains("Hungersnot"), "{text}");
+        }
+
+        #[test]
+        fn warning_names_the_disaster() {
+            let l = with(&[(Art::Hungersnot, Stufe::Vorwarnung)]);
+            assert_eq!(l["stufe"], "vorwarnung");
+            assert!(l["text"].as_str().unwrap().starts_with("Vorwarnung: "));
         }
     }
 
