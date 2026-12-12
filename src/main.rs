@@ -61,15 +61,15 @@ async fn run(cfg: Config) {
         Box::new(|c| Simulation::new(c, Box::new(SystemClock), Box::new(log))),
         Arc::new(log),
     ));
+    // ohne Spielstand startet keine Stadt: zuerst die Einrichtungsseite
     match load_startup(&cfg.daten_verzeichnis, &cfg.stadt_name, now_ms(), &|m| {
         eprintln!("{m}")
     }) {
         Some(world) => welt.restore(world),
-        None => {
-            if let Err(e) = welt.gruenden() {
-                eprintln!("[welt] {e}");
-            }
-        }
+        None => log(&format!(
+            "[welt] kein Spielstand – Städte über http://<Rechner>:{}/einrichtung.html gründen",
+            cfg.port
+        )),
     }
     let stop = Arc::new(AtomicBool::new(false));
     let ticker = spawn_ticker(welt.clone(), stop.clone());

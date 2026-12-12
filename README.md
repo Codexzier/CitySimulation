@@ -34,7 +34,9 @@ deutlich schneller beim Bauen und hält das häufige Schreiben besser aus.
    docker compose up -d --build
    ```
    Der erste Bau dauert auf dem Pi 3 lange. Danach startet der Container in Sekunden.
-3. Im Browser öffnen: `http://<IP-des-Raspberry-Pi>:8080`
+3. Im Browser öffnen: `http://<IP-des-Raspberry-Pi>:8080`. Beim ersten Start erscheint
+   die [Einrichtungsseite](#einrichtungsseite); die Städte starten erst mit
+   „Städte gründen“.
 
 **Schneller: Image auf dem PC bauen und auf den Pi kopieren**
 
@@ -181,7 +183,7 @@ kann beides dorthin legen:
   Paare stellen im Rathaus einen Adoptionsantrag (Waisen), mit künstlicher Befruchtung
   (Medizin) auch ohne Waise. Kinder machen Eltern glücklicher (+5 je Kind, höchstens +10).
 - Erwachsene Kinder suchen sich eine eigene Wohnung. Ist die Stadt an ihrer Höchstzahl
-  (`MAX_EINWOHNER` bzw. Leistungsgrenze), wandern sie aus und warten auf eine
+  (Höchstzahl aus der Speichergrenze bzw. Leistungsgrenze), wandern sie aus und warten auf eine
   Folgestadt.
 - Stirbt der letzte Einwohner, zeigt der Browser die **Endauswertung** (Eckdaten,
   Rekorde, Wendepunkt, Technologie; auch `GET /api/endauswertung` und
@@ -212,7 +214,7 @@ kann beides dorthin legen:
   Herbst ×1,5, Winter ×0,3). Überschuss kommt ins Lager (je Lager 3 Tagesbedarfe,
   die Lebensmittelfabrik zählt als Lager); ab Sommer baut die Stadt Lager für den Winter.
   Hofstellen werden vor Fabrikstellen besetzt.
-- Wasser: die Stadtwerke liefern für bis zu `MAX_EINWOHNER` Einwohner; Luftverschmutzung
+- Wasser: die Stadtwerke liefern für bis zur Höchstzahl an Einwohnern (Speichergrenze); Luftverschmutzung
   senkt das um bis zu 50 % (ein Klärwerk hebt das später auf). Abwasser wird mitgezählt.
 - Strom: ein Kraftwerk versorgt 1000 Einwohner samt Arbeitsplätzen, im Sommer und Winter
   braucht die Stadt 20 % mehr. Ab 90 % Auslastung wird ein weiteres Kraftwerk gebaut.
@@ -420,14 +422,41 @@ einem Neustart läuft die Stadt wieder mit x1. Per API: `GET /api/tempo`, `POST 
 mit `{"faktor":1000}`. Mit `TEST_TEMPO=aus` verschwindet der Schalter; das wird so, sobald
 mehrere Städte über die Einrichtungsseite laufen.
 
-## Leistung (30 % des Raspberry Pi)
+## Einrichtungsseite
 
-- **Docker:** `cpus: "1.2"` in `docker-compose.yml` begrenzt den Container hart auf
-  30 % der 4 Kerne. Für mehr Leistung z. B. `"2.0"` (50 %) eintragen. `mem_limit: 256m`
-  lässt dem Pi 3 genug Speicher; der Server selbst braucht nur wenige MB.
-- **Simulation:** Der Server misst seine CPU-Zeit. Nähert sie sich `CPU_LIMIT_PROZENT`,
-  drosselt er sich und stoppt den Zuzug. Daraus ergibt sich die maximal mögliche
-  Stadtgröße („max. … Einwohner“ in der Infoleiste). Zusätzlich gilt `MAX_EINWOHNER`.
+`http://<IP-des-Raspberry-Pi>:8080/einrichtung.html` (in der Stadtansicht unten rechts
+„Einrichtung“). Ohne Spielstand führt `/` dorthin; es läuft keine Stadt, bis du sie gründest.
+
+- **Leistung:** CPU-Auslastung 10–90 % für alle Städte zusammen (jede Stadt bekommt den
+  gleichen Anteil), Arbeitsspeicher vom Minimum (100 MB) bis zum freien Speicher beim Start
+  abzüglich 100 MB Reserve, höchstens `mem_limit`. Daraus folgt die Höchstzahl an Einwohnern
+  (etwa 10 KB je Einwohner nach 30 MB Grundbedarf, geteilt durch die laufenden Städte).
+- **Speichern:** Intervall 1–240 Minuten, Liste der letzten 10 Stände mit Datum, Tag und
+  Einwohnern; „Laden“ speichert vorher den aktuellen Stand. „Alle Städte beenden und neu
+  gründen“ speichert ebenfalls vorher. Nach einem Speicherfehler steht oben „Fortsetzen“.
+- **Städte gründen:** 1–3 Startstädte, jede mit Name, Wirtschaftsart, Starteinwohnern
+  (50 bis Speichergrenze), Kartengröße und Startsteuer, dazu die Obergrenze aller Städte.
+  Jede Stadt hat ihre eigene Karte und ist unter `/stadt/<nr>/` zu sehen; oben neben dem
+  Namen schaltet eine Auswahl zwischen den Städten um.
+- **Kennwort:** Vor dem ersten Start ist die Seite offen, danach braucht jede Änderung
+  `ADMIN_KENNWORT`. Ohne gesetztes Kennwort bleibt sie offen und zeigt einen Hinweis.
+  CPU, Speicher, Intervall und die Obergrenze (nur nach oben) sind jederzeit änderbar;
+  Wirtschaftsart, Starteinwohner, Kartengröße und Startsteuer gelten nur beim Gründen.
+- **Reiter „API-Beschreibung“ und „API Prompt“** für VR-Openworld (siehe
+  [Lesende API](#lesende-api-apiv1)).
+
+Die Umgebungsvariablen sind nur die Vorbelegung; die Seite speichert ihre Werte in
+`data/einstellungen.json`. Das Test-Tempo gibt es nur, solange genau eine Stadt läuft.
+
+## Leistung (Raspberry Pi 3)
+
+- **Docker:** `cpus: "4.0"` lässt den Container alle Kerne nutzen; die eigentliche Grenze
+  (10–90 %, Standard 30 %) stellst du auf der Einrichtungsseite ein. `mem_limit: 256m` ist
+  die Obergrenze für den Arbeitsspeicher-Regler; der Server selbst braucht nur wenige MB.
+- **Simulation:** Der Server misst seine CPU-Zeit und teilt sie auf die Städte auf. Nähert
+  sich eine Stadt ihrem Anteil, drosselt sie sich und stoppt das Wachstum. Daraus ergibt sich
+  die maximal mögliche Stadtgröße („max. … Einwohner“ in der Infoleiste). Zusätzlich gilt die
+  Höchstzahl aus der Speichergrenze.
   Die Rust-Fassung rechnet etwa doppelt so schnell wie die frühere Node-Fassung.
 - **Browser:** Läuft der Browser auf dem Pi, begrenzt der Leistungswächter die
   Darstellung auf `CLIENT_LIMIT_PROZENT` (Bildrate, Auflösung, Schatten, Details).
@@ -438,13 +467,18 @@ mehrere Städte über die Einrichtungsseite laufen.
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `TZ` | `Europe/Berlin` | Zeitzone (für die Exportzeit) |
-| `STADT_NAME` | `Neustadt` | Name der Stadt |
-| `STADT_BLOECKE` | `10` | Kartengröße in Blöcken je Seite (6–16, nur bei neuer Stadt) |
-| `START_EINWOHNER` | `500` | Startbürger in Haushalten (0–2000) |
-| `CPU_LIMIT_PROZENT` | `30` | Leistungsbudget der Simulation (Anteil des ganzen Rechners) |
+| `ADMIN_KENNWORT` | leer | Kennwort der Einrichtungsseite nach dem ersten Start |
+| `START_STAEDTE` / `MAX_STAEDTE` | `1` / `3` | Vorbelegung Startstädte (1–3) und Obergrenze aller Städte |
+| `SPEICHER_MINUTEN` | `60` | Speicherintervall (1–240; 0 wird 1, 241 wird 240) |
+| `ARBEITSSPEICHER_MB` | Mitte des Bereichs | Vorbelegung der Speichergrenze |
+| `STADT_NAME` | `Neustadt` | Vorbelegung für den Namen der ersten Stadt |
+| `STADT_BLOECKE` | `10` | Vorbelegung Kartengröße in Blöcken je Seite (6–16) |
+| `START_EINWOHNER` | `500` | Vorbelegung Startbürger in Haushalten (50–2000) |
+| `CPU_LIMIT_PROZENT` | `30` | Vorbelegung CPU-Grenze aller Städte (Einrichtungsseite 10–90 %) |
 | `CLIENT_LIMIT_PROZENT` | `30` | Leistungsbudget der Darstellung im Browser |
 | `CLIENT_MAX_FPS` | `30` | höchste Bildrate im Browser |
-| `MAX_EINWOHNER` | `5000` | feste Obergrenze |
+| `API_SCHLUESSEL` | leer | gesetzt: `/api/v1` nur mit diesem Schlüssel |
+| `API_ENGINE` | leer | Vorbelegung der Engine im API-Prompt |
 | `TAG_NACHT_WECHSEL_STUNDEN` | `3` | Dauer von Tag bzw. Nacht |
 | `ZUZUG_MODUS` | `aus` | `aus` (nur Geburten), `selten` (höchstens 1 je Tag), `stuendlich` |
 | `EINWOHNER_PRO_STUNDE` | `1` | Zuzug bei `ZUZUG_MODUS=stuendlich` |
@@ -452,9 +486,9 @@ mehrere Städte über die Einrichtungsseite laufen.
 | `JAHR_TAGE` | `80` | Länge eines Jahres (4 Jahreszeiten zu je 20 Tagen) |
 | `HISTORIE_TAGE` | `300` | Länge des gespeicherten Verlaufs |
 | `ZEITRAFFER` | `1` | beschleunigt die gesamte Simulation (z. B. `60` zum Ausprobieren) |
-| `WIRTSCHAFT` | `kapitalismus` | Wirtschaftssystem: `kapitalismus`, `planwirtschaft`, `kommunismus`, `grundeinkommen` (gilt ab der Gründung; ein Spielstand behält sein System) |
-| `STEUERSATZ` | `10` | Einkommensteuer zum Start in % (Kapitalismus und Grundeinkommen, 0–60, Schritte von 5); danach entscheidet der Stadtrat |
-| `TEST_TEMPO` | `an` | Schalter x1 bis x100.000 in der Ansicht (nur zum Testen, `aus` blendet ihn aus) |
+| `WIRTSCHAFT` | `kapitalismus` | Vorbelegung Wirtschaftssystem: `kapitalismus`, `planwirtschaft`, `kommunismus`, `grundeinkommen` (ein Spielstand behält sein System) |
+| `STEUERSATZ` | `10` | Vorbelegung Einkommensteuer zum Start in % (0–60, Schritte von 5); danach entscheidet der Stadtrat |
+| `TEST_TEMPO` | `an` | Schalter x1 bis x100.000 in der Ansicht (nur zum Testen und nur mit einer Stadt, `aus` blendet ihn aus) |
 | `ZU_FUSS_BLOECKE` | `4` | bis zu dieser Entfernung wird zu Fuß gegangen |
 | `TRAM_SCHWELLE` | `30` | Autopendler je Tag zwischen zwei Vierteln, ab denen eine Straßenbahn gebaut wird |
 | `MAX_TRAM_LINIEN` | `6` | höchstens so viele Straßenbahnlinien |
@@ -542,6 +576,8 @@ src/main.rs                  Start, Takt-Thread, Speichern, Export-Zeitplan, Bee
 src/server/welt.rs           alle Städte, gemeinsamer Takt, Speichern mit Pause bei Fehlern
 src/server/storage.rs        Spielstand v4 mit 10 Sicherungen, Migration aus v3
 src/server/settings.rs       Einstellungen der Einrichtungsseite (einstellungen.json)
+src/server/setup.rs          Abfragen der Einrichtungsseite (/api/einrichtung/…)
+client/einrichtung.html      Einrichtungsseite (js/setup.js, css/einrichtung.css)
 src/config.rs                Einstellungen aus Umgebungsvariablen
 src/server/http.rs           Abfragen (/api/…), Live-Datenstrom (/events), /stadt/<nr>/
 src/server/hub.rs            Verteilung der Server-Sent Events an alle Browser

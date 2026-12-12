@@ -10,24 +10,36 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/data            # Spielstand und tägliche Export-Dateien
-    # Leistungsgrenze: der Raspberry Pi 3 hat 4 Kerne → 30 % = 1,2 Kerne.
-    # Für 50 % z. B. "2.0" eintragen und CPU_LIMIT_PROZENT unten anpassen.
-    cpus: "1.2"
-    # Der Rust-Server braucht nur wenige MB; 256 MB lassen dem Pi 3 genug Luft.
+    # Docker darf alle 4 Kerne nutzen; die Grenze (10–90 %) stellst du auf der
+    # Einrichtungsseite ein, die Simulation drosselt sich selbst.
+    cpus: "4.0"
+    # Obergrenze für den Arbeitsspeicher-Regler der Einrichtungsseite (Rust-Server ~30 MB).
     mem_limit: 256m
     environment:
       TZ: "Europe/Berlin"
 
-      # --- Stadt
+      # --- Einrichtungsseite (http://<IP>:8080/einrichtung.html)
+      # Beim ersten Start läuft keine Stadt los; die Seite gründet sie. Die Werte hier sind
+      # nur die Vorbelegung, die Seite speichert ihre eigenen in data/einstellungen.json.
+      ADMIN_KENNWORT: ""            # nach dem ersten Start nötig für jede Änderung (bitte setzen)
+      START_STAEDTE: "1"            # 1–3 Städte gleichzeitig
+      MAX_STAEDTE: "3"              # Obergrenze inkl. Folgestädte durch Auswanderung
+      SPEICHER_MINUTEN: "60"        # Speicherintervall 1–240 Minuten, 10 Stände bleiben
+      # ARBEITSSPEICHER_MB: "180"   # Speichergrenze; ohne Angabe die Mitte des Bereichs
+
+      # --- Stadt (Vorbelegung für die erste Stadt)
       STADT_NAME: "Neustadt"
       STADT_BLOECKE: "10"           # Kartengröße in Blöcken je Seite (6–16)
-      START_EINWOHNER: "500"        # Startbürger in Haushalten (0–2000)
+      START_EINWOHNER: "500"        # Startbürger in Haushalten (50–2000)
 
-      # --- Leistung (Anteil der gesamten CPU des Pi; bestimmt auch die maximale Stadtgröße)
+      # --- Leistung (Anteil der gesamten CPU des Pi, alle Städte zusammen; 10–90 %)
       CPU_LIMIT_PROZENT: "30"
       CLIENT_LIMIT_PROZENT: "30"    # Budget für die Darstellung im Browser
       CLIENT_MAX_FPS: "30"
-      MAX_EINWOHNER: "5000"
+
+      # --- Lesende API /api/v1 für VR-Openworld
+      API_SCHLUESSEL: ""            # leer = ohne Schlüssel lesbar (Heimnetz)
+      API_ENGINE: ""                # Engine von VR-Openworld für den API-Prompt
 
       # --- Zeit (alles in echter Zeit; ZEITRAFFER beschleunigt die ganze Simulation)
       TAG_NACHT_WECHSEL_STUNDEN: "3"  # 3 h Tag, 3 h Nacht
@@ -38,7 +50,7 @@ services:
       JAHR_TAGE: "80"               # 4 Jahreszeiten zu je 20 Tagen
       HISTORIE_TAGE: "300"
       ZEITRAFFER: "1"
-      TEST_TEMPO: "an"              # Schalter x1 bis x100.000 in der Ansicht, nur zum Testen
+      TEST_TEMPO: "an"              # Schalter x1 bis x100.000, nur zum Testen und nur mit einer Stadt
 
       # --- Wirtschaft: kapitalismus, planwirtschaft, kommunismus oder grundeinkommen
       # (gilt ab der Gründung; ein gespeicherter Spielstand behält sein System)

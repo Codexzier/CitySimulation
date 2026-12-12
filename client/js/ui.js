@@ -434,6 +434,22 @@ export class UI {
     setTimeout(() => item.remove(), quiet ? 4600 : 10600);
   }
 
+  /** Pause aller Städte nach einem Speicherfehler. */
+  pause(p) {
+    $('pauseBanner').hidden = !p.pausiert;
+    $('pauseGrund').textContent = p.fehler || '';
+  }
+
+  /** Umschalter, wenn mehrere Städte laufen. */
+  setCities(list, current) {
+    const sel = $('stadtwahl');
+    sel.hidden = list.length < 2;
+    if (sel.hidden) return;
+    sel.innerHTML = list.map((s) => `<option value="${s.id}">${s.name.replace(/[<&>"]/g, '')}</option>`).join('');
+    sel.value = String(current ?? list[0].id);
+    sel.onchange = () => { location.href = `/stadt/${sel.value}/`; };
+  }
+
   connection(ok, text) {
     const c = $('verbindung');
     c.hidden = ok;

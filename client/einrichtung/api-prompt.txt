@@ -1,0 +1,30 @@
+Du arbeitest im Projekt VR-Openworld ({{ENGINE}}). Baue ein Modul "Stadtsimulation", das eine laufende Stadt aus der CitySimulation-API einliest und in der VR-Welt mit den eigenen 3D-Modellen des Spiels darstellt. Die API liefert nur Daten, keine Modelle.
+
+Verbindung
+- Basisadresse: {{API_URL}}/api/v1 (HTTP, JSON). API-Schlüssel, falls gesetzt: Kopfzeile "X-Api-Schluessel: {{API_SCHLUESSEL}}".
+- Die vollständige Beschreibung im OpenAPI-Format liegt unter /api/v1/beschreibung. Lies sie zuerst und erzeuge daraus die Datentypen.
+- Maßstab: 1 Kachel der Simulation = {{MASSSTAB_M}} m in der VR-Welt (einstellbar). x und z sind Kacheln, y ist immer 0. Drehung in Grad um die Hochachse.
+
+Ablauf
+1. GET /api/v1: Serverzeit lesen und den Versatz zur eigenen Uhr merken. Alle Zeiten der API sind Serverzeit in Millisekunden.
+2. GET /api/v1/katalog: Jedem Katalogschlüssel (z. B. wohnen_1, fabrik_chemie, schule, strasse, tram, figur_kind) ein eigenes Modell zuordnen. Lege dafür eine Zuordnungstabelle im Spiel an. Unbekannte Schlüssel als neutralen Platzhalter-Quader in der angegebenen Grundfläche zeigen und einmal im Log melden.
+3. GET /api/v1/staedte: Stadt auswählen lassen (es können mehrere laufen).
+4. Grundstand laden: /karte (Straßenraster, Viertel, Park, Gleise), /gebaeude, /verkehr, /zustand. Straßenformen (gerade, Kurve, T-Stück, Kreuzung, Ende) aus den Nachbarkacheln des Rasters ableiten.
+5. Danach den Live-Datenstrom /strom (Server-Sent Events) abonnieren und nur noch Änderungen anwenden:
+   - gebaeude: Gebäude neu anlegen oder Modell bei neuer Stufe tauschen (kurze Bauanimation).
+   - abriss: Gebäude entfernen.
+   - figur: Eine Person oder ein Auto läuft eine Wegstrecke ab (Punkte, Startzeit t0, Dauer d, Verkehrsmittel). Position je Bild selbst aus Zeit und Strecke interpolieren.
+   - figur_weg: Figur ausblenden.
+   - emote: Gedankenblase mit Symbol über der Figur oder dem Gebäude für die angegebene Dauer.
+   - wetter, uhr: Himmel, Licht, Regen, Schnee, Nebel und Tag/Nacht anpassen; nachts Fenster und Laternen einschalten.
+   - meldung: Nachricht im Spiel anzeigen (optional).
+   Bricht die Verbindung ab, nach 3 Sekunden neu verbinden und den Grundstand neu laden.
+6. Bahnen (Ringbahn, Straßenbahn) fahren rein nach Fahrplan aus /verkehr; ihre Position ebenfalls aus der Zeit berechnen.
+7. Zeigt der Spieler auf eine Person oder ein Gebäude, Details nachladen: /personen/{pid} für den Lebenslauf (Familie, Freunde, Gedankenverlauf).
+
+Leistung
+- Gleiche Modelle instanziert zeichnen; Figuren und Autos nur im Umkreis des Spielers darstellen, entfernte Gebäude mit vereinfachten Modellen.
+- Die API nicht in jedem Bild abfragen. Abfragen nur beim Start, bei Klicks und nach einem Neuverbinden.
+- Die API ist nur lesend. Keine Aufrufe zum Verändern der Stadt einbauen.
+
+Liefere: das Modul mit Verbindung, Datentypen, Zuordnungstabelle Katalogschlüssel zu Modell, Aufbau der Stadt, Live-Aktualisierung, Interpolation der Bewegungen und eine Liste der Modelle, die im Spiel noch fehlen.

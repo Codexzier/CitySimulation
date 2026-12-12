@@ -5,6 +5,7 @@ pub mod http;
 pub mod hub;
 pub mod privileges;
 pub mod settings;
+pub mod setup;
 pub mod storage;
 pub mod ticker;
 pub mod web;

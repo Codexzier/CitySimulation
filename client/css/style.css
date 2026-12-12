@@ -69,6 +69,13 @@ button, select { font: inherit; color: inherit; }
 .stadt { flex-direction: column; gap: 1px; max-width: 230px; }
 .stadt .wetter { white-space: normal; }
 .stadtname { font-size: 17px; font-weight: 650; letter-spacing: 0.01em; }
+.stadtzeile { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.stadtzeile .stadtname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stadtwahl {
+  max-width: 120px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px;
+  padding: 1px 4px; font-size: 12px;
+}
+a.knopf { text-decoration: none; display: inline-flex; align-items: center; }
 .zeit, .wetter { color: var(--text-2); white-space: nowrap; }
 #tagphase { color: var(--warning); }
 
@@ -238,6 +245,11 @@ ul.personen { list-style: none; padding: 0; margin: 0; }
   position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 30;
   background: var(--surface); border: 1px solid var(--warning); padding: 12px 18px; border-radius: 8px;
 }
+#pauseBanner {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 31; max-width: min(520px, 90vw);
+  background: var(--surface); border: 1px solid var(--critical); padding: 12px 18px; border-radius: 8px;
+}
+#pauseBanner a { color: #8cbcf3; margin-left: 6px; }
 
 .tooltip {
   position: fixed; z-index: 40; pointer-events: none; background: var(--surface); border: 1px solid var(--border);

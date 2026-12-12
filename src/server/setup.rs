@@ -1,0 +1,253 @@
+//! Einrichtungsseite: Einstellungen, Gründen der Städte, Spielstände und Pause.
+//!
+//! Vor dem ersten Start ist alles offen. Danach braucht jede Änderung das Kennwort
+//! `ADMIN_KENNWORT` (Feld `kennwort` oder Kopfzeile `X-Admin-Kennwort`). Ist kein
+//! Kennwort gesetzt, bleibt die Seite offen und zeigt einen Hinweis.
+
+use crate::server::http::{send_json, to_json, AppState};
+use crate::server::settings::{einwohner_fuer, Aenderung, GRUND_MB, KB_JE_EINWOHNER};
+use crate::server::storage::list_saves;
+use crate::sim::economy::System;
+use axum::body::{Body, Bytes};
+use axum::extract::State;
+use axum::http::{HeaderMap, Response, StatusCode};
+use axum::routing::{get, post};
+use axum::Router;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/einrichtung", get(view))
+        .route("/api/einrichtung/einstellungen", post(einstellungen))
+        .route("/api/einrichtung/gruenden", post(gruenden))
+        .route("/api/einrichtung/speichern", post(speichern))
+        .route("/api/einrichtung/fortsetzen", post(fortsetzen))
+        .route("/api/einrichtung/laden", post(laden))
+        .route("/api/einrichtung/neu", post(neu))
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// Alles, was die Einrichtungsseite zeigt.
+pub fn setup_view(st: &AppState) -> Value {
+    let welt = &st.welt;
+    let e = welt.einstellungen();
+    let gegruendet = welt.gegruendet();
+    let kennwort = welt.cfg.admin_kennwort.is_some();
+    let staedte = welt.infos();
+    let wirtschaften: Vec<Value> = [
+        System::Kapitalismus,
+        System::Planwirtschaft,
+        System::Kommunismus,
+        System::Grundeinkommen,
+    ]
+    .iter()
+    .map(|s| json!({ "key": s.key(), "name": s.name() }))
+    .collect();
+    json!({
+        "gegruendet": gegruendet,
+        "kennwortGesetzt": kennwort,
+        "kennwortNoetig": gegruendet && kennwort,
+        "einstellungen": e,
+        "ram": welt.ram,
+        "grundMb": GRUND_MB,
+        "kbJeEinwohner": KB_JE_EINWOHNER,
+        "einwohnerMoeglich": einwohner_fuer(e.ram_mb),
+        "cpuKerne": welt.cfg.cpu_kerne,
+        "testTempo": welt.cfg.test_tempo && staedte.len() <= 1,
+        "staedte": staedte,
+        "speicher": welt.speicherstand(),
+        "spielstaende": list_saves(&welt.data_dir),
+        "wirtschaften": wirtschaften,
+        "apiSchluessel": welt.cfg.api_schluessel.is_some(),
+    })
+}
+
+fn fehler(headers: &HeaderMap, code: StatusCode, text: impl Into<String>) -> Response<Body> {
+    send_json(
+        headers,
+        code,
+        to_json(&json!({ "ok": false, "fehler": text.into() })),
+    )
+}
+
+/// Prüft das Kennwort; `Err` ist die fertige Antwort.
+fn check(st: &AppState, headers: &HeaderMap, body: &Value) -> Result<(), Response<Body>> {
+    let Some(want) = &st.welt.cfg.admin_kennwort else {
+        return Ok(());
+    };
+    if !st.welt.gegruendet() {
+        return Ok(());
+    }
+    let given = body
+        .get("kennwort")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            headers
+                .get("x-admin-kennwort")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+        });
+    if given.as_deref() == Some(want.as_str()) {
+        Ok(())
+    } else {
+        Err(fehler(
+            headers,
+            StatusCode::FORBIDDEN,
+            "Kennwort fehlt oder ist falsch (ADMIN_KENNWORT)",
+        ))
+    }
+}
+
+fn parse(headers: &HeaderMap, body: &Bytes) -> Result<Value, Response<Body>> {
+    if body.is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_slice(body)
+        .map_err(|_| fehler(headers, StatusCode::BAD_REQUEST, "Erwartet JSON"))
+}
+
+/// Führt eine Aktion außerhalb der Webserver-Threads aus und antwortet mit der Ansicht.
+async fn act<F>(st: AppState, headers: HeaderMap, body: Bytes, f: F) -> Response<Body>
+where
+    F: FnOnce(&AppState, &Value) -> Result<(), (StatusCode, String)> + Send + 'static,
+{
+    let body = match parse(&headers, &body) {
+        Ok(b) => b,
+        Err(res) => return res,
+    };
+    if let Err(res) = check(&st, &headers, &body) {
+        return res;
+    }
+    let done = tokio::task::spawn_blocking(move || f(&st, &body).map(|()| setup_view(&st))).await;
+    match done {
+        Ok(Ok(v)) => send_json(&headers, StatusCode::OK, to_json(&v)),
+        Ok(Err((code, text))) => fehler(&headers, code, text),
+        Err(_) => fehler(
+            &headers,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Interner Fehler",
+        ),
+    }
+}
+
+async fn view(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    match tokio::task::spawn_blocking(move || setup_view(&st)).await {
+        Ok(v) => send_json(&headers, StatusCode::OK, to_json(&v)),
+        Err(_) => fehler(
+            &headers,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Interner Fehler",
+        ),
+    }
+}
+
+fn aenderung(body: &Value) -> Result<Aenderung, (StatusCode, String)> {
+    let mut b = body.clone();
+    if let Some(o) = b.as_object_mut() {
+        o.remove("kennwort");
+    }
+    serde_json::from_value(b)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Ungültige Angaben: {e}")))
+}
+
+/// Übernimmt eine Änderung der Einstellungen (Regeln siehe `Einstellungen::aendern`).
+fn apply(st: &AppState, body: &Value) -> Result<(), (StatusCode, String)> {
+    let a = aenderung(body)?;
+    let welt = &st.welt;
+    let mut e = welt.einstellungen();
+    e.aendern(a, welt.gegruendet(), welt.anzahl() as u32, welt.ram)
+        .map_err(|m| (StatusCode::CONFLICT, m))?;
+    welt.set_einstellungen(e).map_err(|err| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Einstellungen nicht gespeichert: {err}"),
+        )
+    })
+}
+
+async fn einstellungen(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response<Body> {
+    act(st, headers, body, apply).await
+}
+
+/// „Städte gründen“: übernimmt die Angaben und gründet die Startstädte.
+async fn gruenden(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response<Body> {
+    act(st, headers, body, |st, body| {
+        if st.welt.anzahl() > 0 {
+            return Err((StatusCode::CONFLICT, "Es laufen schon Städte".into()));
+        }
+        apply(st, body)?;
+        st.welt.gruenden().map_err(|m| (StatusCode::CONFLICT, m))?;
+        // gleich sichern, damit ein Neustart die neuen Städte findet
+        st.welt
+            .save(now_ms())
+            .map(|_| ())
+            .map_err(|m| (StatusCode::INTERNAL_SERVER_ERROR, m))
+    })
+    .await
+}
+
+async fn speichern(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response<Body> {
+    act(st, headers, body, |st, _| {
+        if st.welt.pausiert() {
+            return Err((
+                StatusCode::CONFLICT,
+                "Pausiert nach einem Speicherfehler – bitte „Fortsetzen“".into(),
+            ));
+        }
+        match st.welt.save(now_ms()) {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err((StatusCode::CONFLICT, "Es läuft keine Stadt".into())),
+            Err(m) => Err((StatusCode::INTERNAL_SERVER_ERROR, m)),
+        }
+    })
+    .await
+}
+
+async fn fortsetzen(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response<Body> {
+    act(st, headers, body, |st, _| {
+        st.welt
+            .fortsetzen(now_ms())
+            .map(|_| ())
+            .map_err(|m| (StatusCode::INTERNAL_SERVER_ERROR, m))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Datei {
+    datei: String,
+}
+
+async fn laden(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response<Body> {
+    act(st, headers, body, |st, body| {
+        let d: Datei = serde_json::from_value(body.clone()).map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "Erwartet {\"datei\":\"welt-….json.gz\"}".to_string(),
+            )
+        })?;
+        st.welt
+            .laden(&d.datei, now_ms())
+            .map_err(|m| (StatusCode::CONFLICT, m))
+    })
+    .await
+}
+
+/// Alle Städte beenden (vorher speichern) und zur Gründung zurück.
+async fn neu(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response<Body> {
+    act(st, headers, body, |st, _| {
+        st.welt
+            .neu_beginnen(now_ms())
+            .map_err(|m| (StatusCode::INTERNAL_SERVER_ERROR, m))
+    })
+    .await
+}

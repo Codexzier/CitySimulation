@@ -439,3 +439,143 @@ async fn without_a_city_the_page_leads_to_setup_and_status_stays_healthy() {
     let res = get("/events").await.unwrap();
     assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
+
+/// Leere Welt wie nach dem ersten Start, mit Kennwort.
+fn setup_app(name: &str) -> TestApp {
+    let cfg = Config {
+        seed: Some(42),
+        admin_kennwort: Some("geheim".into()),
+        ..Config::default()
+    };
+    let data_dir =
+        std::env::temp_dir().join(format!("citysim-setup-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data_dir);
+    let welt = empty_world(&cfg, &data_dir);
+    let router = router(AppState::new(
+        StaticFiles::new(&PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+        welt.clone(),
+    ));
+    TestApp {
+        router,
+        sim: Arc::new(Mutex::new(Simulation::new(
+            cfg,
+            Box::new(test_clock()),
+            Box::new(|_| {}),
+        ))),
+        hub: Hub::new(1),
+        data_dir,
+        welt,
+    }
+}
+
+const ZWEI_STAEDTE: &str = r#"{"startStaedte":2,"vorlagen":[
+  {"name":"Erststadt","wirtschaft":"kommunismus","einwohner":50,"bloecke":6,"steuer":10},
+  {"name":"Zweitstadt","wirtschaft":"kapitalismus","einwohner":50,"bloecke":6,"steuer":20}]}"#;
+
+#[tokio::test]
+async fn setup_is_open_before_founding_and_needs_the_password_afterwards() {
+    let a = setup_app("found");
+    let v = json(call(&a, "/api/einrichtung", &[]).await).await;
+    assert_eq!(v["gegruendet"], false);
+    assert_eq!(v["kennwortNoetig"], false);
+    assert_eq!(v["einstellungen"]["speicherMinuten"], 60);
+    let res = post(&a, "/api/einrichtung/gruenden", ZWEI_STAEDTE).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["staedte"].as_array().unwrap().len(), 2);
+    assert_eq!(v["staedte"][1]["name"], "Zweitstadt");
+    assert_eq!(v["kennwortNoetig"], true);
+    assert_eq!(
+        v["spielstaende"].as_array().unwrap().len(),
+        1,
+        "gleich gesichert"
+    );
+    let res = post(&a, "/api/einrichtung/einstellungen", r#"{"cpuProzent":50}"#).await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = post(
+        &a,
+        "/api/einrichtung/einstellungen",
+        r#"{"cpuProzent":50,"speicherMinuten":0,"kennwort":"geheim"}"#,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["einstellungen"]["cpuProzent"], 50.0);
+    assert_eq!(v["einstellungen"]["speicherMinuten"], 1);
+    let s = a.welt.stadt(Some(2)).unwrap();
+    assert_eq!(s.sim.lock().unwrap().cfg.cpu_limit_prozent, 25.0);
+    let res = post(
+        &a,
+        "/api/einrichtung/einstellungen",
+        r#"{"maxStaedte":1,"kennwort":"geheim"}"#,
+    )
+    .await;
+    assert_eq!(
+        res.status(),
+        StatusCode::CONFLICT,
+        "Obergrenze nur nach oben"
+    );
+    let res = post(&a, "/api/einrichtung/gruenden", r#"{"kennwort":"geheim"}"#).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT, "es laufen schon Städte");
+}
+
+#[tokio::test]
+async fn setup_saves_restarts_and_loads_a_save_again() {
+    let a = setup_app("load");
+    post(&a, "/api/einrichtung/gruenden", ZWEI_STAEDTE).await;
+    let pw = r#"{"kennwort":"geheim"}"#;
+    let v = json(post(&a, "/api/einrichtung/speichern", pw).await).await;
+    assert_eq!(v["spielstaende"].as_array().unwrap().len(), 2);
+    let v = json(post(&a, "/api/einrichtung/neu", pw).await).await;
+    assert_eq!(v["staedte"].as_array().unwrap().len(), 0);
+    assert_eq!(v["gegruendet"], true);
+    let res = call(&a, "/", &[]).await;
+    assert_eq!(res.headers()[header::LOCATION], "/einrichtung.html");
+    let saves = v["spielstaende"].as_array().unwrap().clone();
+    assert_eq!(saves.len(), 3, "beim Beenden gesichert");
+    assert_eq!(saves[0]["staedte"][0]["name"], "Erststadt");
+    let datei = saves[2]["datei"].as_str().unwrap();
+    let body = format!(r#"{{"kennwort":"geheim","datei":"{datei}"}}"#);
+    let res = post(&a, "/api/einrichtung/laden", &body).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["staedte"].as_array().unwrap().len(), 2);
+    let res = post(
+        &a,
+        "/api/einrichtung/laden",
+        r#"{"kennwort":"geheim","datei":"../einstellungen.json"}"#,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn save_error_pauses_until_continue_succeeds() {
+    let a = setup_app("pause");
+    post(&a, "/api/einrichtung/gruenden", ZWEI_STAEDTE).await;
+    let dir = a.data_dir.join("spielstaende");
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::write(&dir, b"keine Ordner mehr").unwrap();
+    let pw = r#"{"kennwort":"geheim"}"#;
+    let res = post(&a, "/api/einrichtung/speichern", pw).await;
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let v = json(call(&a, "/api/einrichtung", &[]).await).await;
+    assert!(v["speicher"]["pausiert"]
+        .as_str()
+        .unwrap()
+        .contains("Speichern fehlgeschlagen"));
+    let st = json(call(&a, "/api/status", &[]).await).await;
+    assert_eq!(st["pausiert"], true);
+    let res = post(&a, "/api/einrichtung/fortsetzen", pw).await;
+    assert_eq!(
+        res.status(),
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "noch nicht behoben"
+    );
+    std::fs::remove_file(&dir).unwrap();
+    let res = post(&a, "/api/einrichtung/fortsetzen", pw).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert!(v["speicher"]["pausiert"].is_null());
+    assert_eq!(v["spielstaende"].as_array().unwrap().len(), 1);
+}

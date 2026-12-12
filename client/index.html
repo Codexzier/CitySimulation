@@ -20,7 +20,10 @@
 
   <header id="hud">
     <div class="gruppe stadt">
-      <div id="stadtname" class="stadtname">Stadt</div>
+      <div class="stadtzeile">
+        <div id="stadtname" class="stadtname">Stadt</div>
+        <select id="stadtwahl" class="stadtwahl" aria-label="Stadt wählen" hidden></select>
+      </div>
       <div class="zeit"><span id="tagphase" aria-hidden="true">☀</span> <span id="uhr">--:--</span> · Tag <span id="tag">–</span> · Jahr <span id="jahr">–</span> (<span id="jahreszeit">–</span>)</div>
       <div id="wetter" class="wetter">Wetter wird geladen …</div>
     </div>
@@ -185,6 +188,7 @@
       <span id="tempoTitel" class="tempo-titel" title="Nur zum Testen: beschleunigt die ganze Simulation für alle Zuschauer">Test-Tempo</span>
     </div>
     <button id="btnOverview" class="knopf" title="Ganze Stadt aus der Vogelperspektive">Übersicht</button>
+    <a id="einrichtungLink" class="knopf" href="/einrichtung.html" title="Leistung, Speichern, Spielstände und Städte">Einrichtung</a>
     <label class="knopf auswahl">Qualität
       <select id="quality">
         <option value="auto" selected>Automatisch</option>
@@ -215,6 +219,10 @@
   </div>
 
   <div id="verbindung" hidden>Verbindung zur Simulation unterbrochen – verbinde neu …</div>
+  <div id="pauseBanner" role="alert" hidden>
+    <strong>Alle Städte pausieren.</strong> <span id="pauseGrund"></span>
+    <a href="/einrichtung.html">Einrichtung öffnen</a>
+  </div>
 
   <div id="loading">
     <div class="ladebox">

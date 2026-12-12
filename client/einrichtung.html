@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Einrichtung · Stadtsimulation</title>
+  <link rel="stylesheet" href="/css/einrichtung.css">
+</head>
+<body>
+  <header class="kopf">
+    <h1>Stadtsimulation <span class="duenn">· Einrichtung</span></h1>
+    <nav id="stadtLinks" class="stadtlinks" aria-label="Laufende Städte"></nav>
+  </header>
+
+  <main>
+    <div id="pause" class="pause" role="alert" hidden>
+      <div>
+        <strong>Alle Städte pausieren.</strong>
+        <span id="pauseText"></span>
+        <div class="sub">Nach der Behebung (z. B. Platz auf der Speicherkarte schaffen) setzt „Fortsetzen“ die Städte fort und speichert sofort.</div>
+      </div>
+      <button id="fortsetzen" class="haupt">Fortsetzen</button>
+    </div>
+
+    <div id="kennwortZeile" class="kennwort" hidden>
+      <label for="kennwort">Kennwort für Änderungen (<code>ADMIN_KENNWORT</code>)</label>
+      <input type="password" id="kennwort" autocomplete="current-password">
+    </div>
+    <p id="kennwortHinweis" class="hinweis" hidden>
+      Es ist kein Kennwort gesetzt. Jeder im Netzwerk kann diese Seite bedienen.
+      Trage <code>ADMIN_KENNWORT</code> in docker-compose.yml ein und starte den Container neu.
+    </p>
+
+    <div class="reiterleiste" role="tablist" aria-label="Bereiche">
+      <button class="reiter" role="tab" id="reiter-einstellungen" aria-controls="tab-einstellungen" aria-selected="true" data-tab="einstellungen">Einstellungen</button>
+      <button class="reiter" role="tab" id="reiter-api" aria-controls="tab-api" aria-selected="false" data-tab="api">API-Beschreibung</button>
+      <button class="reiter" role="tab" id="reiter-prompt" aria-controls="tab-prompt" aria-selected="false" data-tab="prompt">API Prompt</button>
+    </div>
+
+    <div id="meldung" class="meldung" role="status" aria-live="polite"></div>
+
+    <section id="tab-einstellungen" role="tabpanel" aria-labelledby="reiter-einstellungen">
+      <section class="karte" aria-labelledby="h-leistung">
+        <h2 id="h-leistung">Leistung und Speichern</h2>
+        <div class="feld">
+          <label for="cpu">CPU-Auslastung (alle Städte zusammen)</label>
+          <div class="regler"><input type="range" id="cpu" min="10" max="90" step="5"><output id="cpuWert" for="cpu"></output></div>
+          <div class="sub" id="cpuSub"></div>
+        </div>
+        <div class="feld">
+          <label for="ram">Arbeitsspeicher</label>
+          <div class="regler"><input type="range" id="ram" step="1"><output id="ramWert" for="ram"></output></div>
+          <div class="sub" id="ramSub"></div>
+        </div>
+        <div class="feld">
+          <label for="speicher">Speichern alle</label>
+          <div class="reihe"><input type="number" id="speicher" min="1" max="240" step="1"> <span>Minuten (1–240)</span></div>
+          <div class="sub">Zusätzlich wird beim Stoppen des Containers gespeichert.</div>
+        </div>
+        <div class="feld" id="obergrenzeFeld">
+          <label for="maxStaedte">Obergrenze für alle Städte</label>
+          <div class="reihe"><input type="number" id="maxStaedte" min="1" max="9" step="1"> <span id="maxStaedteSub"></span></div>
+        </div>
+        <div class="aktionen" id="einstellungenAktionen" hidden>
+          <button id="uebernehmen" class="haupt">Einstellungen übernehmen</button>
+        </div>
+      </section>
+
+      <section class="karte" id="gruendung" aria-labelledby="h-gruendung" hidden>
+        <h2 id="h-gruendung">Städte gründen</h2>
+        <div class="feld">
+          <label for="startStaedte">Startstädte</label>
+          <select id="startStaedte">
+            <option value="1">1 Stadt</option>
+            <option value="2">2 Städte</option>
+            <option value="3">3 Städte</option>
+          </select>
+          <div class="sub">Alle Startstädte laufen gleichzeitig, jede mit eigener Karte. Weitere Städte entstehen nur durch Auswanderung.</div>
+        </div>
+        <div id="vorlagen" class="vorlagen"></div>
+        <div class="aktionen">
+          <button id="gruenden" class="haupt">Städte gründen</button>
+        </div>
+      </section>
+
+      <section class="karte" id="laufend" aria-labelledby="h-laufend" hidden>
+        <h2 id="h-laufend">Laufende Städte</h2>
+        <table class="liste">
+          <thead><tr><th>Stadt</th><th>Tag</th><th>Einwohner</th><th>Wirtschaft</th><th>Reisende</th><th></th></tr></thead>
+          <tbody id="staedteListe"></tbody>
+        </table>
+        <div id="folgestadt"></div>
+      </section>
+
+      <section class="karte" aria-labelledby="h-staende">
+        <h2 id="h-staende">Spielstände</h2>
+        <p class="sub" id="staendeSub"></p>
+        <div class="aktionen links">
+          <button id="jetztSpeichern">Jetzt speichern</button>
+          <button id="neuBeginnen" class="gefahr">Alle Städte beenden und neu gründen</button>
+        </div>
+        <table class="liste">
+          <thead><tr><th>Gespeichert</th><th>Städte</th><th>Größe</th><th></th></tr></thead>
+          <tbody id="staende"></tbody>
+        </table>
+      </section>
+    </section>
+
+    <section id="tab-api" role="tabpanel" aria-labelledby="reiter-api" hidden>
+      <section class="karte">
+        <h2>Lesende API für VR-Openworld</h2>
+        <p class="sub" id="apiSub"></p>
+        <div id="apiListe"></div>
+      </section>
+    </section>
+
+    <section id="tab-prompt" role="tabpanel" aria-labelledby="reiter-prompt" hidden>
+      <section class="karte">
+        <h2>Prompt für den KI-Assistenten in VR-Openworld</h2>
+        <div class="zwei">
+          <div class="feld">
+            <label for="engine">Engine von VR-Openworld</label>
+            <input type="text" id="engine" maxlength="40" placeholder="z. B. Unity, Unreal, Godot">
+          </div>
+          <div class="feld">
+            <label for="massstab">Meter je Kachel</label>
+            <input type="number" id="massstab" min="0.5" max="100" step="0.5">
+          </div>
+        </div>
+        <div class="aktionen links">
+          <button id="promptSpeichern">Angaben speichern</button>
+          <button id="kopieren" class="haupt">Kopieren</button>
+        </div>
+        <pre id="prompt" class="prompt" tabindex="0"></pre>
+      </section>
+    </section>
+  </main>
+
+  <script type="module" src="/js/setup.js"></script>
+</body>
+</html>

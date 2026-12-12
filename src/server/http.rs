@@ -152,6 +152,7 @@ fn city_routes(state: AppState) -> Router {
         .route("/api/politik", get(politik))
         .route("/export/{name}", get(export_file))
         .route("/api/staedte", get(staedte))
+        .merge(crate::server::setup::routes())
         .fallback(fallback)
         .with_state(state)
 }

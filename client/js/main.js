@@ -254,9 +254,34 @@ function onDelta(msg) {
   }
 }
 
+// Nummer der Stadt aus /stadt/<nr>/ (ohne Präfix die erste Stadt)
+const cityId = Number(location.pathname.match(/^\/stadt\/(\d+)\//)?.[1]) || null;
+
+async function loadCities() {
+  try {
+    const v = await (await fetch('/api/staedte', { cache: 'no-store' })).json();
+    ui.setCities(v.staedte, cityId ?? v.staedte[0]?.id);
+    ui.pause({ pausiert: !!v.pausiert, fehler: v.pausiert });
+  } catch { /* Umschalter bleibt aus */ }
+}
+
+// Stadt beendet (Einrichtung „neu gründen“ oder anderer Spielstand geladen)?
+let checking = false;
+async function checkCityGone() {
+  if (checking) return;
+  checking = true;
+  try {
+    const res = await fetch('api/status', { cache: 'no-store' });
+    if (res.status === 404) location.href = '/';
+    else if (res.ok && (await res.json()).einrichtung) location.href = '/einrichtung.html';
+  } catch { /* Server weg: EventSource verbindet neu */ }
+  setTimeout(() => { checking = false; }, 5000);
+}
+
 function connect() {
   const es = new EventSource('events');
-  es.addEventListener('init', (e) => onInit(JSON.parse(e.data)));
+  es.addEventListener('init', (e) => { onInit(JSON.parse(e.data)); loadCities(); });
+  es.addEventListener('pause', (e) => ui.pause(JSON.parse(e.data)));
   es.addEventListener('d', (e) => onDelta(JSON.parse(e.data)));
   es.addEventListener('s', (e) => {
     const msg = JSON.parse(e.data);
@@ -275,7 +300,7 @@ function connect() {
     ui.updateWeather(w);
   });
   es.onopen = () => ui.connection(true);
-  es.onerror = () => ui.connection(false);
+  es.onerror = () => { ui.connection(false); checkCityGone(); };
 }
 
 // ------------------------------------------------------------------ Qualität
