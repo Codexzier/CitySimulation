@@ -1,0 +1,19 @@
+# TFT-Anzeige ohne Docker als systemd-Dienst (siehe README, „Ohne Docker“).
+#   sudo cp tft/tft-anzeige.service /etc/systemd/system/
+#   sudo systemctl enable --now tft-anzeige
+[Unit]
+Description=TFT-Anzeige der Stadtsimulation (MPI3508)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/tft-anzeige
+Environment=TFT_SERVER=http://127.0.0.1:8080
+Environment=TFT_AN_MINUTEN=120
+# Beispiel: Abschalten über die Firmware (nur ohne vc4-kms-v3d)
+# Environment="TFT_AUS_BEFEHL=vcgencmd display_power 0" "TFT_AN_BEFEHL=vcgencmd display_power 1"
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -544,6 +544,153 @@ und bleibt stabil, wenn sich die Browser-Ansicht ändert.
 - Die Reiter „API-Beschreibung“ und „API Prompt“ der Einrichtungsseite zeigen die
   Beschreibung lesbar und einen Prompt zum Kopieren für den KI-Assistenten in VR-Openworld.
 
+## TFT-Anzeige am Raspberry Pi (MPI3508)
+
+Eine zweite, eigenständige Anwendung (`tft/`, Rust) zeigt die Städte auf dem 3,5-Zoll-TFT
+am HDMI-Ausgang des Pi (MPI3508, 480 × 320 Punkte, Touch). Links stehen Stadtname, Tag und
+Uhrzeit, Wetter, Einwohner, bei der Arbeit und unterwegs, Luftqualität, Forschung,
+Stadtlage, Stadtkasse und Zufriedenheit, rechts eine 2D-Karte der Stadt von oben.
+
+![TFT-Anzeige mit Werten links und Karte rechts](docs/tft.png)
+
+- Alle 60 Sekunden kommt die nächste Stadt (läuft nur eine, bleibt sie stehen). Die Werte
+  werden alle 15 Sekunden aufgefrischt.
+- Ein Tipp auf den Bildschirm schaltet ihn ein. 2 Stunden nach dem letzten Tipp geht er
+  wieder aus. Nach dem Start ist er ebenfalls 2 Stunden an.
+- Ohne Desktop und ohne 3D: Das Programm schreibt direkt in den Framebuffer (`/dev/fb0`)
+  und schläft zwischen seinen Aufgaben. Ein Bild kostet auf dem Pi 3 wenige
+  Millisekunden, das Programm ist etwa 0,6 MB groß und braucht wenige MB Arbeitsspeicher.
+  Bei abgeschaltetem Bildschirm fragt es keine Daten ab.
+- Die Daten kommen aus `GET /api/v1/staedte/{id}/anzeige` (etwa 4 KB je Abfrage).
+- Für den Touch zählt nur, dass getippt wurde, nicht wo. Eine Kalibrierung ist dafür
+  nicht nötig.
+
+### Einrichten Schritt für Schritt
+
+**Schritt 1: Prüfen, was der Pi gerade ausgibt.** Auf dem Pi (per SSH):
+
+```bash
+cat /etc/debian_version                       # 12.x = Bookworm, 13.x = Trixie
+cat /sys/class/graphics/fb0/virtual_size      # Auflösung, z. B. 480,320 oder 640,480
+grep -i -A5 -E "ads7846|touch" /proc/bus/input/devices   # ist der Touch schon da?
+```
+
+Zeigt der TFT schon das Terminal, passt die Bildausgabe und an den Bild-Einstellungen
+muss nichts geändert werden. Die Anzeige streckt ihr Bild auf jede Auflösung; der
+MPI3508 rechnet sie wieder auf seine 480 × 320 Punkte um. 480 × 320 ist am schärfsten.
+
+**Schritt 2: Touch einschalten** (nur wenn Schritt 1 keinen Touch gefunden hat).
+
+```bash
+sudo nano /boot/firmware/config.txt          # ältere Systeme: /boot/config.txt
+```
+
+Am Ende eintragen (Werte aus dem Einrichtungsskript des Herstellers):
+
+```ini
+# MPI3508: Touch (XPT2046 über SPI an der Steckleiste)
+dtparam=spi=on
+dtoverlay=ads7846,cs=1,penirq=25,penirq_pull=2,speed=50000,keep_vref_on=0,swapxy=0,pmax=255,xohms=150,xmin=200,xmax=3900,ymin=200,ymax=3900
+```
+
+Speichern (Strg+O, Enter, Strg+X) und neu starten: `sudo reboot`.
+
+**Schritt 3 (optional): Bild auf 480 × 320.** Nur nötig, wenn das Bild unscharf ist oder
+der TFT gar nichts zeigt. Es kommt darauf an, ob in `config.txt` die Zeile
+`dtoverlay=vc4-kms-v3d` aktiv ist (Standard bei Bookworm und Trixie):
+
+- *Mit* `vc4-kms-v3d` werden die `hdmi_…`-Zeilen nicht beachtet. Dann in
+  `/boot/firmware/cmdline.txt` ans Ende der einen Zeile (mit Leerzeichen davor)
+  `video=HDMI-A-1:640x480M@60` anhängen. So macht es auch das Herstellerskript für neue
+  Systeme; der TFT verkleinert 640 × 480 auf seine Größe.
+- *Ohne* KMS (Zeile auskommentiert: `#dtoverlay=vc4-kms-v3d`, geht mit Bookworm Lite)
+  gibt die Firmware 480 × 320 direkt aus. Dafür in `config.txt` eintragen:
+
+  ```ini
+  hdmi_force_hotplug=1
+  config_hdmi_boost=7
+  hdmi_group=2
+  hdmi_mode=87
+  hdmi_drive=2
+  hdmi_cvt 480 320 60 6 0 0 0
+  ```
+
+Danach `sudo reboot` und Schritt 1 wiederholen.
+
+**Schritt 4: Touch prüfen.**
+
+```bash
+grep -i -A5 ads7846 /proc/bus/input/devices   # Zeile "H: Handlers=… eventN" merken
+sudo apt install -y evtest
+sudo evtest /dev/input/eventN                 # N aus der Zeile oben; tippen zeigt BTN_TOUCH
+```
+
+Strg+C beendet evtest. *Kalibrieren* (nur falls der Touch später für etwas anderes
+gebraucht wird): In evtest an den vier Ecken die kleinsten und größten Werte von
+`ABS_X` und `ABS_Y` ablesen und als `xmin`, `xmax`, `ymin`, `ymax` in die
+`dtoverlay=ads7846`-Zeile eintragen. Sind die Achsen vertauscht, `swapxy=1` setzen.
+
+**Schritt 5: Anzeige starten.** Im Projektordner:
+
+```bash
+cd ~/CitySimulation
+git pull
+echo "COMPOSE_PROFILES=tft" >> .env           # einmalig: der TFT-Dienst gehört ab jetzt dazu
+docker compose up -d --build
+docker compose logs -f tft                    # Strg+C beendet nur die Ausgabe
+```
+
+Der erste Bau dauert auf dem Pi 3 einige Minuten. Im Log stehen danach die Größe des
+Framebuffers und das Touch-Gerät, z. B. `Touch /dev/input/event0`.
+
+**Schritt 6: Abschalten testen.** In `docker-compose.yml` beim Dienst `tft`
+`TFT_AN_MINUTEN: "1"` setzen, `docker compose up -d` ausführen und eine Minute warten:
+Der Bildschirm geht aus. Ein Tipp schaltet ihn wieder ein. Danach wieder `"120"`
+eintragen und `docker compose up -d` ausführen.
+
+### Wenn etwas nicht passt
+
+| Beobachtung | Abhilfe |
+|---|---|
+| Terminal-Text oder Cursor über dem Bild | Im Log steht „Konsole bleibt im Textmodus“: `cap_add: SYS_TTY_CONFIG` und `/dev/tty0` bei `devices` prüfen |
+| Nach dem Abschalten bleibt der TFT hell („No Signal“ oder schwarz) | Die Beleuchtung des MPI3508 hängt nicht am Pi. Die Anzeige schaltet das HDMI-Signal ab; ob der TFT dann dunkel wird, entscheidet seine eigene Elektronik. Sonst bleibt das Bild schwarz. Die Taste am TFT schaltet die Beleuchtung bei 3 Sekunden Drücken ab. |
+| Log: „kein Touch gefunden“ | Schritte 2 und 4; das Gerät mit `TFT_TOUCH: "/dev/input/eventN"` fest eintragen. Ohne Touch bleibt der Bildschirm immer an. |
+| TFT zeigt „Keine Verbindung“ | Läuft die Simulation? `docker compose ps` |
+| TFT zeigt „API-Schlüssel fehlt“ | `TFT_API_SCHLUESSEL` auf denselben Wert wie `API_SCHLUESSEL` setzen |
+| TFT zeigt „Noch keine Stadt gegründet“ | Auf der Einrichtungsseite eine Stadt gründen |
+
+### Einstellungen (Dienst `tft` in `docker-compose.yml`)
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `TFT_SERVER` | `http://stadt:8080` | Adresse der Simulation (ohne Docker `http://127.0.0.1:8080`) |
+| `TFT_API_SCHLUESSEL` | leer | wie `API_SCHLUESSEL` der Simulation |
+| `TFT_WECHSEL_SEKUNDEN` | `60` | nächste Stadt nach so vielen Sekunden (10–3600) |
+| `TFT_AKTUALISIEREN_SEKUNDEN` | `15` | Werte der angezeigten Stadt neu holen (2–600) |
+| `TFT_AN_MINUTEN` | `120` | so lange bleibt der Bildschirm nach einem Tipp an; `0` = immer an |
+| `TFT_AUS` | `blank` | `blank` = HDMI-Signal aus, `schwarz` = nur schwarzes Bild |
+| `TFT_AUS_BEFEHL`, `TFT_AN_BEFEHL` | leer | eigene Befehle statt `blank`, z. B. `vcgencmd display_power 0` und `… 1` (nur ohne Docker und ohne KMS) |
+| `TFT_TOUCH` | automatisch | Touch-Gerät, z. B. `/dev/input/event0` |
+| `TFT_KONSOLE` | `/dev/tty0` | Konsole, die während der Anzeige keinen Text zeigt; `aus` = nicht umschalten |
+| `TFT_FRAMEBUFFER` | `/dev/fb0` | Framebuffer des HDMI-Ausgangs |
+
+### Ohne Docker (systemd)
+
+```bash
+curl --proto '=https' -sSf https://sh.rustup.rs | sh     # einmalig Rust installieren
+cd ~/CitySimulation/tft && cargo build --release
+sudo cp target/release/tft-anzeige /usr/local/bin/
+sudo cp tft-anzeige.service /etc/systemd/system/
+sudo systemctl enable --now tft-anzeige
+journalctl -u tft-anzeige -f                  # Ausgaben ansehen
+```
+
+Den TFT-Dienst in Docker dann nicht zusätzlich starten (Zeile `COMPOSE_PROFILES=tft`
+aus `.env` entfernen).
+
+**Vorschau ohne Pi:** `cd tft && cargo run --example vorschau -- http://<IP-des-Pi>:8080`
+schreibt für jede Stadt das Bild des TFT als `tft-stadt-<nr>.ppm`.
+
 ## Täglicher Upload auf GitHub
 
 Die Simulation schreibt jeden Tag um `EXPORT_ZEIT` die Ergebnisse nach `./data/export/`
@@ -599,6 +746,8 @@ cargo clippy --all-targets      # Hinweise zum Code
 - `tests/characterization.rs` prüft das Gesamtverhalten: gleicher Seed ergibt dieselbe
   Stadt, Spielstände der Node-Fassung (`tests/fixtures/`) laden ohne Verlust.
 - `tests/http_*.rs` prüfen Webseite, Abfragen und Live-Datenstrom.
+- Die TFT-Anzeige hat eigene Tests: `cd tft && cargo test` (Stadtwechsel, Zeitschalter,
+  Aufteilung, Zeichnen, HTTP gegen einen Testserver).
 - Uhr, Zufall und Ausgaben sind austauschbar (`WallClock`, Seed, `LogFn`), damit Tests
   ohne echte Zeit laufen.
 
@@ -642,6 +791,10 @@ src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
 src/sim/tempo.rs             Test-Tempo x1 bis x100.000 (nur zum Testen)
 src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser
 client/                      Browser-Ansicht (three.js): Stadt, Figuren, Bahnen, Licht, Wetter, Oberfläche
+tft/                         TFT-Anzeige für den 3,5-Zoll-TFT am Pi (eigenes Rust-Programm)
+tft/src/app.rs               Ablauf: Abfragen, Stadtwechsel, Bildschirm aus und an
+tft/src/render.rs, layout.rs Werte links, Karte rechts, Legende
+tft/src/fb.rs, touch.rs      Framebuffer (/dev/fb0, FBIOBLANK) und Touch (evdev)
 ```
 
 Bewegungen werden nicht Bild für Bild übertragen: Der Server schickt nur Wegstrecken mit

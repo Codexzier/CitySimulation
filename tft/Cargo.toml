@@ -1,0 +1,24 @@
+[package]
+name = "tft-anzeige"
+version = "1.0.0"
+edition = "2021"
+description = "Anzeige der Stadtsimulation auf dem 3,5-Zoll-TFT (MPI3508) am Raspberry Pi: Kennzahlen und 2D-Karte direkt im Framebuffer"
+license = "MIT"
+publish = false
+
+# eigenständiges Programm, nicht Teil des Simulations-Pakets im Hauptordner
+[workspace]
+
+[dependencies]
+# Schrift (ISO 8859-1 mit Umlauten) und einfache Formen, ohne Grafikkarte und ohne Desktop
+embedded-graphics = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+# klein und sparsam für den Raspberry Pi 3
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true

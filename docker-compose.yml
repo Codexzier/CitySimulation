@@ -73,3 +73,32 @@ services:
       FORSCHUNG_QUER_AUFSCHLAG_PROZENT: "20"   # Aufschlag bei Querverknüpfung
       FORSCHUNG_AUTO_WAHL_TAGE: "3"            # ohne Wahl wählt die Stadt nach so vielen Tagen (0 = nie)
       FORSCHUNG_SCHLUESSEL: ""                 # gesetzt: Wahl im Browser/API nur mit diesem Schlüssel
+
+  # --- TFT-Anzeige für den 3,5-Zoll-TFT (MPI3508) am HDMI-Ausgang des Pi
+  # Startet nur mit dem Profil „tft“: einmalig  echo "COMPOSE_PROFILES=tft" >> .env
+  # Anleitung: README, Abschnitt „TFT-Anzeige am Raspberry Pi“.
+  tft:
+    build: ./tft
+    image: citysimulation-tft:latest
+    container_name: citysimulation-tft
+    profiles: ["tft"]
+    restart: unless-stopped
+    depends_on:
+      - stadt
+    devices:
+      - /dev/fb0:/dev/fb0         # Bild (Framebuffer des HDMI-Ausgangs)
+      - /dev/input:/dev/input     # Touch (ADS7846/XPT2046)
+      - /dev/tty0:/dev/tty0       # Konsole in den Grafikmodus schalten
+    cap_add:
+      - SYS_TTY_CONFIG            # nötig für den Grafikmodus der Konsole
+    cpus: "0.25"
+    mem_limit: 32m
+    environment:
+      TZ: "Europe/Berlin"
+      TFT_SERVER: "http://stadt:8080"
+      TFT_API_SCHLUESSEL: ""        # wie API_SCHLUESSEL oben, falls gesetzt
+      TFT_WECHSEL_SEKUNDEN: "60"    # nächste Stadt nach 60 Sekunden
+      TFT_AKTUALISIEREN_SEKUNDEN: "15"
+      TFT_AN_MINUTEN: "120"         # nach einem Tipp 2 Stunden an (0 = immer an)
+      TFT_AUS: "blank"              # blank = HDMI-Signal aus, schwarz = nur schwarzes Bild
+      # TFT_TOUCH: "/dev/input/event0"   # nur nötig, wenn der Touch nicht gefunden wird
