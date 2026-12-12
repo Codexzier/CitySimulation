@@ -7,8 +7,10 @@
 //! gefülltem Lager, ohne Forschung, und ihre Einwohner bekommen Eigenschaften,
 //! eine neue Lebensdauer (Restleben bleibt) und Bekannte im Viertel. Gebäude speichern
 //! Katalogschlüssel und Variante statt Modellpfad (siehe `catalog::migrate`).
-//! `wirtschaft` (ab M4) hält System, Kasse, Preisniveau und Gebäudezustand.
+//! `wirtschaft` (ab M4) hält System, Kasse, Preisniveau und Gebäudezustand,
+//! `katastrophen` (ab M5) die Stufen der vier Katastrophen.
 
+use super::disaster::Disasters;
 use super::economy::Economy;
 use super::life::Life;
 use super::model::*;
@@ -73,6 +75,9 @@ pub struct SavedState {
     /// Wirtschaft (ab M4); ältere Stände starten mit dem eingestellten System
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wirtschaft: Option<Economy>,
+    /// Katastrophen (ab M5)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub katastrophen: Option<Disasters>,
 }
 
 fn matrix_ok(m: &[Vec<f64>]) -> bool {
@@ -117,13 +122,14 @@ impl Simulation {
             mode_ema: self.mode_ema.clone(),
             immigration_acc: self.immigration_acc,
             emission_rate: self.emission_rate,
-            news: self.news.iter().rev().take(20).rev().cloned().collect(),
+            news: self.news.clone(),
             wetter: Some(self.weather.clone()),
             versorgung: Some(self.supply.clone()),
             forschung: Some(self.research.clone()),
             leben: Some(self.life.clone()),
             beziehungen: Some(self.social.to_saved()),
             wirtschaft: Some(self.economy.clone()),
+            katastrophen: Some(self.disasters.clone()),
         }
     }
 
@@ -195,6 +201,11 @@ impl Simulation {
         self.immigration_acc = s.immigration_acc;
         self.emission_rate = s.emission_rate;
         self.news = s.news;
+        if self.news.len() > super::NEWS_MAX {
+            let cut = self.news.len() - super::NEWS_MAX;
+            self.news.drain(0..cut);
+        }
+        self.disasters = s.katastrophen.unwrap_or_default();
         self.world.version += 1;
         self.init_runtime();
         match s.wetter {
@@ -468,6 +479,45 @@ mod tests {
             assert_eq!(t.economy.kasse, crate::sim::economy::START_KASSE);
             assert_eq!(t.economy.zustand.len(), t.buildings.len());
             assert!(t.economy.zustand.values().all(|z| (40..=100).contains(z)));
+        }
+
+        #[test]
+        fn disasters_sickness_and_event_log_survive_a_save() {
+            use crate::sim::disaster::{Art, Lage, Stufe};
+            use crate::sim::model::Kat;
+            let mut s = sim(27);
+            s.disasters.lagen.insert(
+                Art::Pandemie,
+                Lage {
+                    stufe: Stufe::Vorwarnung,
+                    uhr: 12.0,
+                    ..Lage::default()
+                },
+            );
+            let rid = *s.residents.keys().next().unwrap();
+            s.set_resident(rid, |r| r.krank_bis = 5.0e6);
+            for i in 0..1200 {
+                s.push_entry(Kat::Leben, format!("Eintrag {i}"), Some(rid), None);
+            }
+            let saved = s.serialize();
+            let json = serde_json::to_string(&saved).unwrap();
+            let back: super::super::SavedState = serde_json::from_str(&json).unwrap();
+            let mut t = quiet_sim(cfg(27));
+            t.init(Some(back));
+            assert_eq!(t.disasters.stufe(Art::Pandemie), Stufe::Vorwarnung);
+            assert_eq!(t.disasters.lage(Art::Pandemie).uhr, 12.0);
+            assert_eq!(t.residents[&rid].krank_bis, 5.0e6);
+            assert_eq!(t.news.len(), crate::sim::NEWS_MAX);
+            assert_eq!(t.news.last().unwrap().text, "Eintrag 1199");
+            assert_eq!(t.news.last().unwrap().person, Some(rid));
+        }
+
+        #[test]
+        fn old_news_without_category_load_as_city_news() {
+            let raw = r#"{"t":5,"text":"Neue Straßenbahn"}"#;
+            let n: crate::sim::model::News = serde_json::from_str(raw).unwrap();
+            assert_eq!(n.kat, crate::sim::model::Kat::Stadt);
+            assert_eq!(n.person, None);
         }
 
         #[test]

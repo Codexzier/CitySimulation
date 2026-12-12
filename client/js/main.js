@@ -11,6 +11,7 @@ import { UI } from './ui.js';
 import { ResearchPanel } from './research.js';
 import { EndPanel } from './ending.js';
 import { EconomyPanel } from './economy.js';
+import { SituationPanel } from './situation.js';
 
 const canvas = document.getElementById('szene');
 const probe = new PerfGovernor({});
@@ -57,6 +58,11 @@ const ui = new UI({
 const research = new ResearchPanel({ onNews: (t) => ui.news(t) });
 const ending = new EndPanel();
 const economy = new EconomyPanel({ getHistory: () => ui.history });
+const situation = new SituationPanel({
+  getHistory: () => ui.history,
+  onPerson: (id) => openInfo('person', id, true),
+  onBuilding: (id) => openInfo('gebaeude', id, true),
+});
 ui.onResearch = () => research.toggle(true);
 ui.onTempo = async (faktor) => {
   try {
@@ -202,6 +208,7 @@ function onInit(init) {
   ui.setInit(init);
   research.updateSummary(init.stats.forschung);
   economy.update(init.stats.wirtschaft);
+  situation.update(init.stats.katastrophen);
   if (init.stats.leben?.ausgestorben) ending.load();
   if (research.open) research.load();
   env.air = init.stats.luft.index;
@@ -230,7 +237,7 @@ function onDelta(msg) {
         city.setLines(ev.lines, ev.stations);
         agents.setLines(ev.lines);
         break;
-      case 'news': ui.news(ev.text); break;
+      case 'news': ui.news(ev.text); situation.onNews(); break;
       case 'hist': ui.addHistory(ev, false); hist = true; break;
       case 'forschung': research.onEvent(ev.stand); break;
       case 'ende': ending.load(); break;
@@ -242,6 +249,7 @@ function onDelta(msg) {
   if (hist) {
     ui.renderHistory();
     economy.onHistory();
+    situation.onHistory();
   }
 }
 
@@ -257,6 +265,7 @@ function connect() {
     ui.updateStats(msg.stats);
     research.updateSummary(msg.stats.forschung);
     economy.update(msg.stats.wirtschaft);
+    situation.update(msg.stats.katastrophen);
     env.air = msg.stats.luft.index;
   });
   es.addEventListener('w', (e) => {

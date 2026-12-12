@@ -151,8 +151,7 @@ impl Ziel {
                 Some("Einwohnerleben (B5)")
             }
             Kino | Kreativberufe => Some("einem späteren Ausbau (Gewerbe)"),
-            Krankheit | Impfprogramm | Quarantaene | Entdeckung | Urteile | Vorwarnung
-            | Rueckfall | Einsatz | SozialeMedien | Abstimmung => {
+            Entdeckung | Urteile | Rueckfall | Einsatz | SozialeMedien | Abstimmung => {
                 Some("Katastrophen, Gesetze, Politik (B7)")
             }
             Nachtschicht | Bahnsteig | Langsam | Backstein | Verderb | Hitzetage => {
@@ -699,6 +698,8 @@ mod tests {
             assert_eq!(Ziel::ForschungTempo.wartet_auf(), None);
             assert_eq!(Ziel::Teilzeit.wartet_auf(), None);
             assert_eq!(Ziel::AutomationAerger.wartet_auf(), None);
+            assert_eq!(Ziel::Quarantaene.wartet_auf(), None);
+            assert_eq!(Ziel::Vorwarnung.wartet_auf(), None);
         }
 
         #[test]

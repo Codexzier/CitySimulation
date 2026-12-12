@@ -44,6 +44,10 @@ pub const MUELL_TAGE: i64 = 3;
 pub const MUELL_STUNDE: i64 = 8;
 /// Geruch je Bewohner und Stunde, wenn der Müll liegen bleibt (Annahme)
 const MUELL_SCHMUTZ: f64 = 0.1;
+/// Notfallplan Hungersnot: so viel mehr Bauern als nötig
+pub const NOTFALL_BAUERN: f64 = 1.25;
+/// Notfallplan endet, wenn das Lager so weit gefüllt ist
+pub const NOTFALL_ENDE: f64 = 0.8;
 /// Höchstens so viele Arbeiter wechseln je Stunde auf einen Bauernhof
 const BAUERN_JE_STUNDE: usize = 20;
 
@@ -162,6 +166,9 @@ pub struct Supply {
     /// Auslastung der Kraftwerke bzw. Stadtwerke in der letzten Stunde (1 = voll)
     pub strom_last: f64,
     pub wasser_last: f64,
+    /// Notfallplan nach einer Vorwarnung Hungersnot: mehr Bauern, bis das Lager
+    /// wieder zu 80 % gefüllt ist (B7)
+    pub notfall: bool,
 }
 
 /// Versorgungslage für Infoleiste und Export.
@@ -257,7 +264,12 @@ impl Simulation {
     }
 
     pub fn farmers_needed(&self) -> usize {
-        (self.residents.len() as f64 / self.feeds_per_farmer()).ceil() as usize
+        let notfall = if self.supply.notfall {
+            NOTFALL_BAUERN
+        } else {
+            1.0
+        };
+        (self.residents.len() as f64 * notfall / self.feeds_per_farmer()).ceil() as usize
     }
 
     /// Lager und Lebensmittelfabriken
@@ -328,6 +340,17 @@ impl Simulation {
 
     /// Jede Simulationsstunde: bauen, Bauern anwerben, Güter verbuchen.
     pub(crate) fn supply_hour(&mut self, t: f64) {
+        let lager = self.supply.lager;
+        if self.supply.notfall
+            && lager.kapazitaet > 0.0
+            && lager.bestand >= NOTFALL_ENDE * lager.kapazitaet
+        {
+            self.supply.notfall = false;
+            self.push_news(
+                Kat::Versorgung,
+                "Das Lager ist wieder gefüllt, der Notfallplan endet".into(),
+            );
+        }
         if self.supply.gestartet {
             self.plan_supply();
             self.recruit_farmers();
@@ -380,7 +403,7 @@ impl Simulation {
             WASSER_VERLUST_MAX * schmutz
         };
         let leistung = if werke > 0 {
-            self.cfg.max_einwohner * (1.0 - verlust) / 24.0
+            self.cfg.max_einwohner * (1.0 - verlust) * self.water_disaster_factor() / 24.0
         } else {
             0.0
         };
@@ -407,7 +430,8 @@ impl Simulation {
         self.supply.strom_last = share(bedarf, leistung);
 
         // Müll
-        self.waste_hour(t, day, werke > 0);
+        let abfuhr = werke > 0 && self.waste_collection_runs();
+        self.waste_hour(t, day, abfuhr);
     }
 
     fn waste_hour(&mut self, t: f64, day: i64, abfuhr: bool) {
@@ -489,7 +513,7 @@ impl Simulation {
                 .find(|d| self.free_plot_in(*d).is_some());
             if let Some(d) = d {
                 if self.build_factory_of(d, Some("Energie")).is_some() {
-                    self.push_news("Ein neues Kraftwerk geht ans Netz".into());
+                    self.push_news(Kat::Versorgung, "Ein neues Kraftwerk geht ans Netz".into());
                 }
             }
         }
@@ -938,6 +962,30 @@ mod tests {
                 s.recruit_farmers();
             }
             assert!(s.farmers() <= s.farmers_needed() + 20);
+        }
+    }
+
+    mod farmers_needed {
+        use super::*;
+
+        #[test]
+        fn one_farmer_per_five_residents() {
+            let mut s = sim(52);
+            for _ in 0..32 {
+                s.spawn_resident(0.0);
+            }
+            assert_eq!(s.residents.len(), 40);
+            assert_eq!(s.farmers_needed(), 8);
+        }
+
+        #[test]
+        fn emergency_plan_needs_a_quarter_more() {
+            let mut s = sim(52);
+            for _ in 0..32 {
+                s.spawn_resident(0.0);
+            }
+            s.supply.notfall = true;
+            assert_eq!(s.farmers_needed(), 10);
         }
     }
 

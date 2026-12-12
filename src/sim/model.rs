@@ -292,6 +292,12 @@ pub struct Resident {
     /// Haushaltseinkommen je Kopf am letzten Tag (Taler)
     #[serde(default)]
     pub haushalt: f32,
+    /// krank bis (Simulationszeit, 0 = gesund; ab B7)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub krank_bis: f64,
+    /// immun bis (nach Krankheit oder Impfung)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub immun_bis: f64,
     #[serde(skip)]
     pub seq: u64,
     #[serde(skip)]
@@ -455,6 +461,12 @@ pub struct DaySample {
     /// Freunde je Einwohner im Mittel
     #[serde(default, serialize_with = "ser_num")]
     pub freunde: f64,
+    /// Kranke am Tagesende (ab B7)
+    #[serde(default)]
+    pub kranke: usize,
+    /// laufende Katastrophen am Tagesende
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub katastrophen: Vec<crate::sim::disaster::Art>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -501,10 +513,83 @@ impl ModeEma {
     }
 }
 
+pub(crate) fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// Kategorie eines Eintrags im Ereignislog (B7).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Kat {
+    /// Bauen, Verkehr und alles ohne eigene Kategorie
+    #[default]
+    Stadt,
+    Wirtschaft,
+    Politik,
+    Kriminalitaet,
+    Katastrophe,
+    Versorgung,
+    Leben,
+    Forschung,
+}
+
+impl Kat {
+    pub const ALLE: [Kat; 8] = [
+        Kat::Stadt,
+        Kat::Wirtschaft,
+        Kat::Politik,
+        Kat::Kriminalitaet,
+        Kat::Katastrophe,
+        Kat::Versorgung,
+        Kat::Leben,
+        Kat::Forschung,
+    ];
+
+    /// Anzeigename
+    pub fn name(self) -> &'static str {
+        match self {
+            Kat::Stadt => "Stadt",
+            Kat::Wirtschaft => "Wirtschaft",
+            Kat::Politik => "Politik",
+            Kat::Kriminalitaet => "Kriminalität",
+            Kat::Katastrophe => "Katastrophe",
+            Kat::Versorgung => "Versorgung",
+            Kat::Leben => "Leben",
+            Kat::Forschung => "Forschung",
+        }
+    }
+
+    /// Schlüssel wie im JSON (`kriminalitaet`, `leben` …)
+    pub fn key(self) -> &'static str {
+        match self {
+            Kat::Stadt => "stadt",
+            Kat::Wirtschaft => "wirtschaft",
+            Kat::Politik => "politik",
+            Kat::Kriminalitaet => "kriminalitaet",
+            Kat::Katastrophe => "katastrophe",
+            Kat::Versorgung => "versorgung",
+            Kat::Leben => "leben",
+            Kat::Forschung => "forschung",
+        }
+    }
+
+    /// Kategorie aus ihrem Schlüssel
+    pub fn parse(s: &str) -> Option<Kat> {
+        Kat::ALLE.into_iter().find(|k| k.key() == s)
+    }
+}
+
+/// Eintrag im Ereignislog: Zeit, Kategorie, Text, anklickbare Person oder Gebäude.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct News {
     pub t: f64,
     pub text: String,
+    #[serde(default)]
+    pub kat: Kat,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gebaeude: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -557,7 +642,7 @@ pub enum Event {
         plots: Vec<usize>,
     },
     #[serde(rename = "news")]
-    News { text: String },
+    News { text: String, kat: Kat },
     /// Forschung gewählt oder abgeschlossen; trägt den neuen Stand
     #[serde(rename = "forschung")]
     Forschung {
@@ -612,6 +697,24 @@ mod tests {
                 tag: None,
             };
             assert_eq!(serde_json::to_string(&ev).unwrap(), r#"{"e":"hist"}"#);
+        }
+    }
+
+    mod kat {
+        use super::*;
+
+        #[test]
+        fn parse_reads_every_key() {
+            for k in Kat::ALLE {
+                assert_eq!(Kat::parse(k.key()), Some(k));
+                assert_eq!(serde_json::to_value(k).unwrap(), k.key());
+            }
+        }
+
+        #[test]
+        fn unknown_key_is_none() {
+            assert_eq!(Kat::parse("krimi"), None);
+            assert_eq!(Kat::Kriminalitaet.name(), "Kriminalität");
         }
     }
 

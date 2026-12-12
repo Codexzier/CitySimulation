@@ -204,6 +204,7 @@ pub fn export_files(sim: &Simulation) -> Vec<(&'static str, String)> {
         },
         "leistung": st["leistung"],
         "wirtschaft": st["wirtschaft"],
+        "katastrophen": st["katastrophen"],
     });
     let historie = json!({
         "stadt": sim.cfg.stadt_name,
@@ -325,6 +326,10 @@ mod tests {
             assert_eq!(aktuell["wirtschaft"]["system"], "kommunismus");
             assert!(aktuell["wirtschaft"]["bip"].is_number());
             assert!(aktuell["wirtschaft"]["kasse"].is_number());
+            assert_eq!(
+                aktuell["katastrophen"]["lagen"].as_array().unwrap().len(),
+                4
+            );
             assert!(
                 files[0].1.contains("\n \"stadt\""),
                 "Einrückung mit einem Leerzeichen"
@@ -337,7 +342,7 @@ mod tests {
         fn lists_newest_events_first_and_at_most_fifty() {
             let mut s = sim(4);
             for i in 0..60 {
-                s.push_news(format!("Meldung {i}"));
+                s.push_news(crate::sim::model::Kat::Stadt, format!("Meldung {i}"));
             }
             let files = export_files(&s);
             let ev: Value = serde_json::from_str(&files[2].1).unwrap();

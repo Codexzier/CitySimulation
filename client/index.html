@@ -80,6 +80,12 @@
       <span id="wirtschaftSub" class="sub"></span>
     </button>
 
+    <button id="lageBtn" class="gruppe lage" aria-expanded="false" aria-controls="lagePanel" title="Stadtlage: Ereignisse und Katastrophen">
+      <span class="label">Stadtlage</span>
+      <span id="lageWert" class="wert">–</span>
+      <span id="lageSub" class="sub"></span>
+    </button>
+
     <div class="gruppe gesellschaft" aria-label="Gesellschaft">
       <div class="kachel">
         <span class="label">Lebensphasen</span>
@@ -148,6 +154,15 @@
     <div id="wirtschaftReiter" class="reiterleiste" role="tablist" aria-label="Kennzahlen"></div>
     <div id="wirtschaftInhalt" role="tabpanel"></div>
     <button id="wirtschaftTabelleBtn" class="knopf leise">Als Tabelle zeigen</button>
+  </section>
+
+  <section id="lagePanel" class="panel" hidden aria-labelledby="lageTitel">
+    <div class="panelkopf">
+      <h2 id="lageTitel">Stadtlage</h2>
+      <button id="lageClose" class="schliessen" aria-label="Schließen">✕</button>
+    </div>
+    <div id="lageReiter" class="reiterleiste" role="tablist" aria-label="Bereiche"></div>
+    <div id="lageInhalt" role="tabpanel"></div>
   </section>
 
   <section id="endePanel" class="panel" hidden aria-labelledby="endeTitel">

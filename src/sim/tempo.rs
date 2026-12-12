@@ -11,7 +11,7 @@
 //! `TEST_TEMPO=aus` abgestellt. Die Stufe wird nicht gespeichert: nach einem
 //! Neustart läuft die Stadt wieder mit x1.
 
-use super::model::Event;
+use super::model::{Event, Kat};
 use super::Simulation;
 use serde::Serialize;
 
@@ -98,17 +98,20 @@ impl Simulation {
                 agents,
             });
         }
-        self.announce(match (faktor, figuren) {
-            (1, _) => "Test-Tempo aus: die Stadt läuft wieder normal".into(),
-            (_, true) => format!(
-                "Test-Tempo: die Stadt läuft {}-mal so schnell",
-                tausender(faktor)
-            ),
-            (_, false) => format!(
-                "Test-Tempo: die Stadt läuft bis zu {}-mal so schnell, Figuren ausgeblendet",
-                tausender(faktor)
-            ),
-        });
+        self.announce(
+            Kat::Stadt,
+            match (faktor, figuren) {
+                (1, _) => "Test-Tempo aus: die Stadt läuft wieder normal".into(),
+                (_, true) => format!(
+                    "Test-Tempo: die Stadt läuft {}-mal so schnell",
+                    tausender(faktor)
+                ),
+                (_, false) => format!(
+                    "Test-Tempo: die Stadt läuft bis zu {}-mal so schnell, Figuren ausgeblendet",
+                    tausender(faktor)
+                ),
+            },
+        );
         Ok(())
     }
 }

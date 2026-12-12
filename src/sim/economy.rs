@@ -12,7 +12,7 @@
 //! eine neue Fabrik entsteht (Rückfrage 8).
 
 use super::catalog;
-use super::model::{Building, BuildingKind, Phase, Resident};
+use super::model::{Building, BuildingKind, Kat, Phase, Resident};
 use super::supply::FARM;
 use super::tech::Ziel;
 use super::Simulation;
@@ -589,10 +589,13 @@ impl Simulation {
         self.hire_unemployed();
         self.economy.plan_bau = false;
         self.plan_reserve();
-        self.push_news(format!(
-            "Neuer Plan für {PLAN_TAGE} Tage: {} Einheiten Waren am Tag",
-            round(self.economy.plan.ziel)
-        ));
+        self.push_news(
+            Kat::Wirtschaft,
+            format!(
+                "Neuer Plan für {PLAN_TAGE} Tage: {} Einheiten Waren am Tag",
+                round(self.economy.plan.ziel)
+            ),
+        );
     }
 
     /// Plan-Reserve: so viele neue Fabrikstellen, wie in der nächsten Planperiode
@@ -703,6 +706,9 @@ impl Simulation {
 
     /// Leistung einer Person am Arbeitsplatz (Teilzeit 60 %).
     fn arbeitsleistung(&self, r: &Resident) -> f64 {
+        if self.is_sick(r) {
+            return 0.0;
+        }
         let t = if self.teilzeit(r) { 0.6 } else { 1.0 };
         leistung(self.traits(r).beschaeftigung) * t
     }
@@ -805,13 +811,19 @@ impl Simulation {
         let mut waren_kap = 0.0;
         // (Gebäude, Einheiten, Wert, Ware, privat)
         let mut betriebe: Vec<(u32, f64, f64, bool, bool)> = Vec::new();
+        let strom = self.factory_power_factor();
         for b in self.buildings.values().filter(|b| produziert(b)) {
             let kraft: f64 = b
                 .arbeiter
                 .iter()
                 .filter_map(|id| self.residents.get(id))
                 .map(|r| self.arbeitsleistung(r))
-                .sum();
+                .sum::<f64>()
+                * if b.kind == BuildingKind::Industrie {
+                    strom
+                } else {
+                    1.0
+                };
             let branche = b.branche.clone().unwrap_or_else(|| "Landwirtschaft".into());
             let ware = WAREN_BRANCHEN.contains(&branche.as_str());
             let einheiten = kraft * EINHEITEN_JE_ARBEITSTAG;
@@ -986,6 +998,7 @@ impl Simulation {
             let stufe = MIETE[usize::from(home.level - 1).min(2)];
             mieten += stufe
                 * p
+                * self.rent_disaster_factor()
                 * match sys {
                     System::Kapitalismus => 0.8 + 0.4 * belegung,
                     System::Planwirtschaft => 0.7,

@@ -368,3 +368,58 @@ ul.personen { list-style: none; padding: 0; margin: 0; }
 .balken .zeile { display: grid; grid-template-columns: 92px 1fr 52px; align-items: center; gap: 10px; }
 .balken .zeile span:first-child { color: var(--text-2); }
 .balken .zeile b { text-align: right; font-weight: 600; }
+
+/* Stadtlage: Ereignislog und Katastrophen */
+.lage {
+  background: none; border: 0; border-right: 1px solid var(--border); cursor: pointer; text-align: left;
+  flex-direction: column; gap: 1px; border-radius: 0; min-width: 92px; max-width: 150px; color: inherit; font: inherit;
+}
+.lage:hover, .lage[aria-expanded="true"] { background: rgba(255, 255, 255, 0.05); }
+.lage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lage .wert { overflow: hidden; text-overflow: ellipsis; }
+.wert.krit { color: var(--critical); }
+#lageSub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lagePanel {
+  top: calc(var(--hud-h, 96px) + 8px); left: 50%; transform: translateX(-50%);
+  width: min(820px, calc(100vw - 24px)); max-height: calc(100vh - var(--hud-h, 96px) - 24px); overflow: auto;
+  padding: 14px 18px 16px;
+}
+.filterleiste { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.filter {
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); border-radius: 14px;
+  padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px;
+}
+.filter span { color: var(--muted); margin-left: 3px; }
+.filter[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.filter[aria-pressed="true"] span { color: #e6efff; }
+.filter:focus-visible, .link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ereignisliste { list-style: none; margin: 0; padding: 0; }
+.ereignis {
+  display: grid; grid-template-columns: 170px 1fr; gap: 2px 12px; padding: 6px 0 6px 10px;
+  border-bottom: 1px solid var(--grid); border-left: 3px solid var(--kat, var(--axis));
+}
+.ereignis .wann { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ereignis .links { grid-column: 2; display: flex; gap: 10px; }
+.link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; text-decoration: underline; }
+.kat-katastrophe { --kat: var(--critical); }
+.kat-kriminalitaet { --kat: var(--serious); }
+.kat-politik { --kat: #a970d6; }
+.kat-wirtschaft { --kat: var(--series-1); }
+.kat-versorgung { --kat: var(--warning); }
+.kat-leben { --kat: var(--series-3); }
+.kat-forschung { --kat: #4fb3c9; }
+.lagekarten { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.lagekarte { background: var(--surface-2); border-radius: 8px; padding: 8px 12px; }
+.lagekopf { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.lagekarte dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 6px 0; font-size: 12.5px; }
+.lagekarte dt { color: var(--muted); }
+.lagekarte dd { margin: 0; }
+.lagekarte small { color: var(--muted); }
+.lagekarte .sub { margin: 0; }
+.lagechart { margin: 10px 0 0; }
+.lagechart figcaption { color: var(--text-2); font-size: 12px; margin-bottom: 2px; }
+@media (max-width: 700px) {
+  .lagekarten { grid-template-columns: 1fr; }
+  .ereignis { grid-template-columns: 1fr; }
+  .ereignis .links { grid-column: 1; }
+}

@@ -291,3 +291,35 @@ async fn test_tempo_is_forbidden_when_switched_off() {
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
     assert_eq!(app.sim.lock().unwrap().tempo, 1);
 }
+
+#[tokio::test]
+async fn event_log_filters_by_category_and_rejects_unknown_ones() {
+    use citysimulation::sim::model::Kat;
+    let app = app("ereignisse");
+    {
+        let mut sim = app.sim.lock().unwrap();
+        sim.push_news(Kat::Katastrophe, "Vorwarnung Stromausfall".into());
+        sim.push_news(Kat::Leben, "Hochzeit".into());
+    }
+    let res = call(&app, "/api/ereignisse?kat=katastrophe&n=5", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    let list = v["ereignisse"].as_array().unwrap();
+    assert!(!list.is_empty());
+    assert!(list.iter().all(|e| e["kat"] == "katastrophe"));
+    assert_eq!(list[0]["text"], "Vorwarnung Stromausfall");
+    assert_eq!(v["kategorien"].as_array().unwrap().len(), 8);
+    let res = call(&app, "/api/ereignisse?kat=krimi", &[]).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn statistics_include_disasters_and_sickness() {
+    let app = app("katastrophen");
+    let v = json(call(&app, "/api/statistik", &[]).await).await;
+    let k = &v["stats"]["katastrophen"];
+    assert_eq!(k["lagen"].as_array().unwrap().len(), 4);
+    assert_eq!(k["lagen"][0]["art"], "hungersnot");
+    assert_eq!(k["lagen"][0]["stufe"], "normal");
+    assert!(k["kranke"].is_number());
+}

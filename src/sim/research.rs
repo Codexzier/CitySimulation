@@ -156,15 +156,10 @@ impl Simulation {
     }
 
     /// Meldung in den Nachrichten und live an die Browser.
-    pub(crate) fn announce(&mut self, text: String) {
-        self.push_news(text.clone());
-        self.emit(Event::News { text });
-    }
-
     /// Forschungszentrum und freigeschaltete Gebäude bauen (je eines), Stellen anpassen.
     pub(crate) fn plan_research(&mut self) {
         if self.research_center().is_none() && self.build_public(ZENTRUM).is_some() {
-            self.announce("Das Forschungszentrum hat eröffnet".into());
+            self.announce(Kat::Forschung, "Das Forschungszentrum hat eröffnet".into());
         }
         let target = self.research_staff_target();
         let center = self.research_center().map(|b| b.id);
@@ -177,9 +172,16 @@ impl Simulation {
             .filter_map(|s| s.gebaeude)
             .collect();
         for key in unlocked {
-            if self.count_key(key) == 0 && self.build_public(key).is_some() {
-                let name = catalog::get(key).map_or(key, |t| t.name);
-                self.announce(format!("Neues Gebäude eröffnet: {name}"));
+            if self.count_key(key) == 0 {
+                if let Some(bid) = self.build_public(key) {
+                    let name = catalog::get(key).map_or(key, |t| t.name);
+                    let text = format!("Neues Gebäude eröffnet: {name}");
+                    self.push_entry(Kat::Forschung, text.clone(), None, Some(bid));
+                    self.emit(Event::News {
+                        text,
+                        kat: Kat::Forschung,
+                    });
+                }
             }
         }
     }
@@ -350,7 +352,7 @@ impl Simulation {
         } else {
             "Forschung gewählt"
         };
-        self.announce(format!("{how}: {}", tech::label(id)));
+        self.announce(Kat::Forschung, format!("{how}: {}", tech::label(id)));
         if !self.check_research() {
             self.emit_research();
         }
@@ -375,7 +377,10 @@ impl Simulation {
         r.erforscht.push(st.id.to_string());
         let before = std::mem::take(&mut r.wirkung);
         r.refresh();
-        self.announce(format!("Forschung abgeschlossen: {}", tech::label(st.id)));
+        self.announce(
+            Kat::Forschung,
+            format!("Forschung abgeschlossen: {}", tech::label(st.id)),
+        );
         self.apply_research(&before);
         self.plan_research();
         self.emit_research();

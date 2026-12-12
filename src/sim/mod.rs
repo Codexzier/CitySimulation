@@ -6,6 +6,7 @@
 
 pub mod calendar;
 pub mod catalog;
+pub mod disaster;
 pub mod economy;
 pub mod emotes;
 pub mod environment;
@@ -103,6 +104,8 @@ pub struct Simulation {
     pub social: social::Social,
     /// Wirtschaft (ab M4)
     pub economy: economy::Economy,
+    /// Katastrophen und Krankheit (B7)
+    pub disasters: disaster::Disasters,
 
     pub seed: u32,
     pub rng: Rng,
@@ -170,6 +173,7 @@ impl Simulation {
             life: life::Life::default(),
             social: social::Social::default(),
             economy: economy::Economy::new(cfg.wirtschaft),
+            disasters: disaster::Disasters::default(),
             seed: 0,
             rng,
             blocks: cfg.stadt_bloecke,
@@ -278,6 +282,7 @@ impl Simulation {
         self.plan_research();
         self.life = life::Life::default();
         self.social = social::Social::default();
+        self.disasters = disaster::Disasters::default();
         populate(self);
         self.life.hoechstzahl = self.residents.len();
         self.life.hoechst_t = 0.0;
@@ -403,17 +408,96 @@ impl Simulation {
         }
     }
 
-    pub fn push_news(&mut self, text: String) {
+    /// Schreibt einen Eintrag ins Ereignislog (die letzten `NEWS_MAX` bleiben).
+    pub fn push_news(&mut self, kat: Kat, text: String) {
+        self.push_entry(kat, text, None, None);
+    }
+
+    /// Eintrag mit anklickbarer Person oder anklickbarem Gebäude.
+    pub fn push_entry(
+        &mut self,
+        kat: Kat,
+        text: String,
+        person: Option<u32>,
+        gebaeude: Option<u32>,
+    ) {
         self.news.push(News {
             t: self.sim_ms,
             text,
+            kat,
+            person,
+            gebaeude,
         });
-        if self.news.len() > 200 {
-            let cut = self.news.len() - 200;
+        if self.news.len() > NEWS_MAX {
+            let cut = self.news.len() - NEWS_MAX;
             self.news.drain(0..cut);
         }
     }
+
+    /// Ereignislog und Meldung in allen Browsern.
+    pub(crate) fn announce(&mut self, kat: Kat, text: String) {
+        self.push_news(kat, text.clone());
+        self.emit(Event::News { text, kat });
+    }
+
+    /// Ereignislog für Browser und API: Zeit als Tag, Jahreszeit und Uhrzeit,
+    /// Anzahl je Kategorie, die neuesten `n` Einträge (wahlweise einer Kategorie).
+    pub fn event_log(&self, kat: Option<Kat>, n: usize) -> serde_json::Value {
+        let kategorien: Vec<serde_json::Value> = Kat::ALLE
+            .iter()
+            .map(|k| {
+                serde_json::json!({
+                    "key": k.key(),
+                    "name": k.name(),
+                    "anzahl": self.news.iter().filter(|e| e.kat == *k).count(),
+                })
+            })
+            .collect();
+        let eintraege: Vec<serde_json::Value> = self
+            .events(kat, n)
+            .into_iter()
+            .map(|e| {
+                let h = self.cal.hod(e.t);
+                let mut v = serde_json::json!({
+                    "t": e.t,
+                    "tag": self.cal.day_index(e.t) + 1,
+                    "jahreszeit": self.cal.season(e.t).name(),
+                    "uhr": format!("{:02}:{:02}", h.floor() as i64, ((h.fract()) * 60.0).floor() as i64),
+                    "kat": e.kat,
+                    "text": e.text,
+                });
+                if let Some(p) = e.person {
+                    v["person"] = p.into();
+                    if let Some(r) = self.residents.get(&p) {
+                        v["personName"] = format!("{} {}", r.vn, r.nn).into();
+                    }
+                }
+                if let Some(b) = e.gebaeude.filter(|b| self.buildings.contains_key(b)) {
+                    v["gebaeude"] = b.into();
+                }
+                v
+            })
+            .collect();
+        serde_json::json!({
+            "gesamt": self.news.len(),
+            "kategorien": kategorien,
+            "ereignisse": eintraege,
+        })
+    }
+
+    /// Ereignisse, neueste zuerst, wahlweise nur einer Kategorie.
+    pub fn events(&self, kat: Option<Kat>, n: usize) -> Vec<&News> {
+        self.news
+            .iter()
+            .rev()
+            .filter(|e| kat.is_none_or(|k| e.kat == k))
+            .take(n)
+            .collect()
+    }
 }
+
+/// So viele Einträge hält das Ereignislog je Stadt (Rückfrage 31).
+pub const NEWS_MAX: usize = 1000;
 
 fn random_seed() -> u32 {
     use std::collections::hash_map::RandomState;
@@ -426,4 +510,85 @@ fn random_seed() -> u32 {
             .unwrap_or(0),
     );
     (h.finish() as u32) & 0x7fff_ffff
+}
+
+#[cfg(test)]
+mod tests {
+    use super::model::Kat;
+    use super::testutil::sim;
+
+    mod push_entry {
+        use super::*;
+
+        #[test]
+        fn keeps_the_last_thousand_entries() {
+            let mut s = sim(1);
+            for i in 0..1005 {
+                s.push_news(Kat::Stadt, format!("n{i}"));
+            }
+            assert_eq!(s.news.len(), super::super::NEWS_MAX);
+            assert_eq!(s.news[0].text, "n5");
+        }
+
+        #[test]
+        fn stores_category_person_and_building() {
+            let mut s = sim(1);
+            s.push_entry(Kat::Kriminalitaet, "Diebstahl".into(), Some(3), Some(7));
+            let n = s.news.last().unwrap();
+            assert_eq!(
+                (n.kat, n.person, n.gebaeude),
+                (Kat::Kriminalitaet, Some(3), Some(7))
+            );
+        }
+    }
+
+    mod events {
+        use super::*;
+
+        #[test]
+        fn newest_first_and_limited() {
+            let mut s = sim(2);
+            s.news.clear();
+            for i in 0..10 {
+                s.push_news(Kat::Leben, format!("n{i}"));
+            }
+            let e = s.events(None, 3);
+            assert_eq!(
+                e.iter().map(|n| n.text.as_str()).collect::<Vec<_>>(),
+                vec!["n9", "n8", "n7"]
+            );
+        }
+
+        #[test]
+        fn event_log_counts_categories_and_formats_time() {
+            let mut s = sim(3);
+            s.news.clear();
+            s.push_news(Kat::Leben, "a".into());
+            s.push_entry(Kat::Katastrophe, "b".into(), Some(999_999), None);
+            let v = s.event_log(Some(Kat::Katastrophe), 50);
+            assert_eq!(v["gesamt"], 2);
+            let kat = v["kategorien"].as_array().unwrap();
+            assert_eq!(kat.len(), 8);
+            assert!(kat.iter().any(|k| k["key"] == "leben" && k["anzahl"] == 1));
+            let e = &v["ereignisse"][0];
+            assert_eq!(e["kat"], "katastrophe");
+            assert_eq!(e["tag"], 1);
+            assert!(e["uhr"].as_str().unwrap().contains(':'));
+            // unbekannte Person: Nummer bleibt, ohne Namen
+            assert_eq!(e["person"], 999_999);
+            assert!(e.get("personName").is_none());
+        }
+
+        #[test]
+        fn filters_by_category() {
+            let mut s = sim(2);
+            s.news.clear();
+            s.push_news(Kat::Leben, "a".into());
+            s.push_news(Kat::Katastrophe, "b".into());
+            s.push_news(Kat::Leben, "c".into());
+            let e = s.events(Some(Kat::Katastrophe), 10);
+            assert_eq!(e.len(), 1);
+            assert_eq!(e[0].text, "b");
+        }
+    }
 }

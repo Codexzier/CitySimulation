@@ -448,7 +448,7 @@ impl Simulation {
             self.emit(Event::Building { b: cb });
         }
         self.note_upgrade(bid, &alt);
-        self.push_news(text);
+        self.push_entry(Kat::Stadt, text, None, Some(bid));
     }
 }
 

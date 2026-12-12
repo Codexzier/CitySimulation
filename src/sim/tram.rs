@@ -191,8 +191,7 @@ impl Simulation {
             "Neue Straßenbahn {line_name}: {} Gleiskacheln, {demolished} Gebäude abgerissen, {moved} Einwohner umgezogen{weg}.",
             tiles.len()
         );
-        self.push_news(text.clone());
-        self.emit(Event::News { text: text.clone() });
+        self.announce(Kat::Stadt, text.clone());
         (self.log)(&format!("[sim] {text}"));
     }
 

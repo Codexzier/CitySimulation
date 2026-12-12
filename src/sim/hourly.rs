@@ -101,6 +101,8 @@ impl Simulation {
         }
         // Wirtschaft: Haushaltslage, Warenmangel, Lohnanreiz
         h += self.economy_happiness(r);
+        // Katastrophen und eigene Krankheit
+        h += self.disaster_happiness(r);
         if r.w {
             h += fx(Ziel::GlueckFrauen);
         }
@@ -189,6 +191,7 @@ impl Simulation {
     pub(crate) fn on_hour(&mut self, t: f64) {
         self.update_weather();
         self.supply_hour(t);
+        self.disaster_hour();
         self.plan_research();
         self.life_hour();
         self.plan_education();
@@ -232,6 +235,12 @@ impl Simulation {
         let supply = self.close_supply_day();
         self.research_day();
         self.economy_day();
+        self.disaster_day();
+        let kranke = self.residents.values().filter(|r| self.is_sick(r)).count();
+        let katastrophen: Vec<_> = super::disaster::ARTEN
+            .into_iter()
+            .filter(|a| self.disaster(*a) > 0.0)
+            .collect();
         let day = DaySample {
             tag: round(t / DAY) as i64,
             wirtschaft: Some(self.economy.kennzahlen.fuer_verlauf()),
@@ -264,6 +273,8 @@ impl Simulation {
             ehen: st.leben.ehen,
             phasen: st.alter,
             freunde: st.leben.freunde_avg,
+            kranke,
+            katastrophen,
         };
         self.history.tage.push(day.clone());
         while self.history.tage.len() > self.cfg.historie_tage {

@@ -146,6 +146,8 @@ kann beides dorthin legen:
 - Forschung: Fortschritt der laufenden Forschung (Klick öffnet den Technologiebaum)
 - Gesellschaft: Lebensphasen (Kinder, Schüler, Ausbildung/Studium, Beruf, Rente),
   Zufriedenheit, Bebauungsdichte
+- Stadtlage: Ruhig, Vorwarnung oder laufende Katastrophe, Anteil der Kranken (Klick öffnet
+  Ereignislog und Katastrophen)
 - Verlauf: Klick öffnet die Entwicklung der letzten 300 Tage (Einwohner, Zufriedenheit,
   Luftqualität, Emission, Strombedarf, Nahrungsvorrat, Verkehrsmittel; auch als Tabelle)
 
@@ -274,6 +276,36 @@ kann beides dorthin legen:
   (Neubau, Ersatz, Leerstand) und Wohlbefinden. Jede Ansicht gibt es auch als Tabelle.
   Im Infofenster stehen das Einkommen einer Person und der Zustand eines Gebäudes.
 
+**Stadtlage: Ereignislog und Katastrophen**
+- Die Kachel **„Stadtlage“** zeigt „Ruhig“, eine Vorwarnung oder die laufende Katastrophe
+  und öffnet ein Fenster mit zwei Reitern.
+- **Ereignisse:** die letzten 1000 Ereignisse der Stadt (auch im Spielstand) mit Tag,
+  Jahreszeit und Uhrzeit, filterbar nach Kategorie: Stadt, Wirtschaft, Politik,
+  Kriminalität, Katastrophe, Versorgung, Leben (Hochzeit, Adoption, Auswanderung),
+  Forschung. Personen und Gebäude sind anklickbar. Per API: `GET /api/ereignisse?kat=leben&n=200`.
+- **Katastrophen** entstehen nur aus dem Zustand der Stadt, nie aus reinem Zufall:
+
+  | Katastrophe | Vorwarnung ab | Folgen | Gegenmaßnahme |
+  |---|---|---|---|
+  | Hungersnot | Lager unter 1 Tagesbedarf (Vorratshaltung: 2) | Glück −10, Ansteckung höher, nach 3 Tagen Todesfälle bei Rentnern | Lager; dazu Notfallplan mit 25 % mehr Bauern, bis das Lager zu 80 % gefüllt ist |
+  | Stromausfall | Verbrauch über 90 % der Kraftwerksleistung (Intelligentes Stromnetz: 80 %) | Fabriken liefern die Hälfte, Bahn und Müllabfuhr stehen, Wasser fällt aus | Reservekraftwerk |
+  | Starke Verschmutzung | Luftqualität unter 40 | mehr Kranke, weniger Wasser, Mieten −20 %, Auswanderung | Klärwerk |
+  | Pandemie | 5 % Kranke in einem Viertel | Kranke fehlen bei der Arbeit, Müllabfuhr stockt, Todesfälle bei kranken Rentnern | Krankenhaus |
+
+  Ablauf: Vorwarnung (Ereignislog und Meldung, die Stadt baut die Gegenmaßnahme, wenn
+  sie erforscht ist) → Ausbruch, wenn die Ursache 2 Tage anhält (Feuerwehr +1 Tag,
+  Frühwarnsystem doppelt so lang) → Ende 12 Stunden nach behobener Ursache, die Folgen
+  klingen über 3 Tage ab. Eine vorhandene Gegenmaßnahme lässt die Vorwarnzeit halb so
+  schnell ablaufen und halbiert die Folgen. Ketten sind möglich (Stromausfall → kein
+  Wasser → mehr Ansteckung; Pandemie → Müll bleibt liegen → Verschmutzung), dieselbe
+  Katastrophe läuft nie doppelt.
+- **Krankheit:** jeden Tag werden 0,2 % der Einwohner krank, dazu stecken Kranke ihr
+  Viertel an (je dichter, desto mehr). Krank sind sie 3 Tage (Impfungen und Bakteriologie
+  verkürzen das), bleiben zu Hause und sind danach 20 Tage immun. Ein Krankenhaus versorgt
+  2.000 Einwohner und senkt Ansteckung, Dauer und Todesfälle. Mit Impfungen läuft bei
+  drohender Pandemie ein Impfprogramm, mit Bakteriologie kommt das stärkste Viertel in
+  Quarantäne.
+
 **Verkehr**
 - Wer höchstens 4 Häuserblocks von der Arbeit entfernt wohnt, geht zu Fuß.
 - Sonst Auto oder Bahn – je nachdem, was schneller ist und wie umweltbewusst die Person ist.
@@ -396,9 +428,9 @@ ab und pusht sie in ein Ergebnis-Repository – die Webseite dafür entsteht sep
 
 | Datei | Inhalt |
 |---|---|
-| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Lebensphasen, Einwohnerleben (Geburten, Paare, Freunde), Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung, Wirtschaft (System und Kennzahlen des letzten Tages) |
-| `stadt_historie.json` | ein Eintrag je Tag (bis zu 300): `tag`, `datum`, `jahr`, `einwohner`, `zufriedenheit`, `luft`, `emission_t`, `arbeitslose`, `zuzuege`, `tode`, `geburten`, `auswanderer`, `paare`, `ehen`, `phasen`, `freunde`, `haeuser`, `mehrfamilienhaeuser`, `hochhaeuser`, `fabriken`, `bebauung`, `tramlinien`, `fuss`, `auto`, `bahn`, `wirtschaft` (Kennzahlen des Tages) |
-| `stadt_ereignisse.json` | die letzten Ereignisse (Umbauten, neue Straßenbahnen mit Abrissen/Umzügen) |
+| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Lebensphasen, Einwohnerleben (Geburten, Paare, Freunde), Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung, Wirtschaft (System und Kennzahlen des letzten Tages), Katastrophen (Stufe und Messwert je Art, Kranke) |
+| `stadt_historie.json` | ein Eintrag je Tag (bis zu 300): `tag`, `datum`, `jahr`, `einwohner`, `zufriedenheit`, `luft`, `emission_t`, `arbeitslose`, `zuzuege`, `tode`, `geburten`, `auswanderer`, `paare`, `ehen`, `phasen`, `freunde`, `haeuser`, `mehrfamilienhaeuser`, `hochhaeuser`, `fabriken`, `bebauung`, `tramlinien`, `fuss`, `auto`, `bahn`, `wirtschaft` (Kennzahlen des Tages), `kranke`, `katastrophen` (laufende) |
+| `stadt_ereignisse.json` | die letzten 50 Ereignisse mit Kategorie (`kat`) und anklickbarer Person oder Gebäude |
 | `stadt_karte.svg` | Grundriss der Stadt von oben (Straßen, Gebäude nach Art, Gleise, Haltestellen) |
 | `stadt_endauswertung.json` | Endauswertung (vor dem Aussterben Zwischenstand): Eckdaten, Rekorde, Wendepunkt, Technologie, Verlauf |
 
@@ -457,6 +489,7 @@ src/sim/research.rs          Forschungszentrum, Forschungspunkte, Auswahl, freig
 src/sim/life.rs              Einwohnerleben: Eigenschaften, Lebensphasen, Haushalte, Schule, Ehe, Geburt, Adoption, Auswanderung, Endauswertung
 src/sim/social.rs            Beziehungen: Nähe, Treffen, Freundschaften, Partnerwahl
 src/sim/economy.rs           Wirtschaft: Taler, vier Systeme, Löhne, Mieten, Steuern, Plan, 12 Kennzahlen
+src/sim/disaster.rs          Katastrophen (Vorwarnung, Ausbruch, Abklingen), Krankheit, Gegenmaßnahmen
 src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
 src/sim/tempo.rs             Test-Tempo x1 bis x100.000 (nur zum Testen)
 src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser

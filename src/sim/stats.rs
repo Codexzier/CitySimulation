@@ -112,6 +112,7 @@ pub struct Stats {
     pub versorgung: SupplyStats,
     pub forschung: ResearchSummary,
     pub wirtschaft: WirtschaftStats,
+    pub katastrophen: crate::sim::disaster::DisasterStats,
 }
 
 /// Wirtschaftsansicht: System und die Kennzahlen des letzten Tages.
@@ -278,6 +279,7 @@ impl Simulation {
                 name: self.economy.system.name(),
                 k: self.economy.kennzahlen.clone(),
             },
+            katastrophen: self.disaster_stats(),
         }
     }
 }

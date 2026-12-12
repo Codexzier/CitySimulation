@@ -104,6 +104,10 @@ impl Simulation {
     /// Wohin jemand täglich geht: Schule oder Universität, sonst die Arbeitsstelle
     /// (nicht im Homeoffice, nicht in Rente).
     pub fn workplace(&self, r: &Resident) -> Option<u32> {
+        // Kranke bleiben zu Hause
+        if self.is_sick(r) {
+            return None;
+        }
         match self.phase(r) {
             Phase::Schule | Phase::Studium => r.schule,
             p if p.works() && !self.homeoffice(r) => r.job,
@@ -366,7 +370,7 @@ impl Simulation {
             None
         };
         let mut conn = None;
-        if !self.transit.lines.is_empty() {
+        if !self.transit.lines.is_empty() && self.trams_run() {
             let near_a = self.transit.stations_near(from.door.0, from.door.1, 16.0);
             let near_b = self.transit.stations_near(to.door.0, to.door.1, 16.0);
             if !near_a.is_empty() && !near_b.is_empty() {

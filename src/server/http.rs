@@ -61,6 +61,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/endauswertung", get(endauswertung))
         .route("/api/forschung/wahl", post(forschung_wahl))
         .route("/api/tempo", get(tempo).post(tempo_wahl))
+        .route("/api/ereignisse", get(ereignisse))
         .route("/export/{name}", get(export_file))
         .fallback(fallback)
         .with_state(state)
@@ -285,6 +286,38 @@ async fn forschung_wahl(
     match result {
         Some(Ok(b)) => send_json(&headers, StatusCode::OK, b),
         Some(Err((code, text))) => fehler(code, text),
+        None => internal_error(),
+    }
+}
+
+#[derive(Deserialize)]
+struct EreignisQuery {
+    kat: Option<String>,
+    n: Option<usize>,
+}
+
+/// Ereignislog: `?kat=katastrophe&n=200` (Standard alle Kategorien, 200 Einträge).
+async fn ereignisse(
+    State(st): State<AppState>,
+    Query(q): Query<EreignisQuery>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    let kat = match q.kat.as_deref().filter(|k| !k.is_empty()) {
+        None => None,
+        Some(k) => match crate::sim::model::Kat::parse(k) {
+            Some(k) => Some(k),
+            None => {
+                return send_json(
+                    &headers,
+                    StatusCode::BAD_REQUEST,
+                    to_json(&json!({ "fehler": format!("unbekannte Kategorie {k}") })),
+                )
+            }
+        },
+    };
+    let n = q.n.unwrap_or(200).clamp(1, crate::sim::NEWS_MAX);
+    match with_sim(&st, move |sim| to_json(&sim.event_log(kat, n))).await {
+        Some(b) => send_json(&headers, StatusCode::OK, b),
         None => internal_error(),
     }
 }

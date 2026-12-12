@@ -338,6 +338,8 @@ impl Simulation {
             gen: 1,
             einkommen: 0.0,
             haushalt: 0.0,
+            krank_bis: 0.0,
+            immun_bis: 0.0,
             seq: 0,
             trip: None,
             place: None,
@@ -650,10 +652,10 @@ impl Simulation {
             if self.build_public(SCHULE).is_none() {
                 break;
             }
-            self.announce("Eine neue Schule hat eröffnet".into());
+            self.announce(Kat::Stadt, "Eine neue Schule hat eröffnet".into());
         }
         if self.count_key(UNI) == 0 && qualified >= UNI_AB && self.build_public(UNI).is_some() {
-            self.announce("Die Universität hat eröffnet".into());
+            self.announce(Kat::Stadt, "Die Universität hat eröffnet".into());
         }
         // Stellen: 1 Lehrkraft je 20 Schüler, 1 Dozent je 15 Studierende, Rathaus 8
         let ids: Vec<(u32, String)> = self
@@ -770,9 +772,12 @@ impl Simulation {
             self.life.minus_tage = 0;
         }
         if self.life.minus_tage == WARNUNG_TAGE {
-            self.announce(format!(
-                "Achtung: seit {WARNUNG_TAGE} Tagen sterben mehr Einwohner, als geboren werden"
-            ));
+            self.announce(
+                Kat::Leben,
+                format!(
+                    "Achtung: seit {WARNUNG_TAGE} Tagen sterben mehr Einwohner, als geboren werden"
+                ),
+            );
         }
         self.check_extinction();
         let familie = self
@@ -802,7 +807,7 @@ impl Simulation {
             && self.life.hoechstzahl > 0
         {
             self.life.ausgestorben = Some(self.sim_ms);
-            self.announce("Die Stadt ist ausgestorben".into());
+            self.announce(Kat::Leben, "Die Stadt ist ausgestorben".into());
             self.emit(Event::Ende {});
         }
     }
@@ -863,7 +868,7 @@ impl Simulation {
             "{} und {} {}",
             self.residents[&a].vn, self.residents[&b].vn, nn
         );
-        self.push_news(format!("Hochzeit: {names}"));
+        self.push_entry(Kat::Leben, format!("Hochzeit: {names}"), Some(a), None);
         for id in [a, b] {
             if self.visible.contains_key(&id) {
                 self.show_emote(id, "verliebt", 7000.0);
@@ -925,10 +930,13 @@ impl Simulation {
             self.leave_home(mover);
         }
         if married {
-            self.push_news(format!(
-                "Trennung: {} und {}",
-                self.residents[&a].vn, self.residents[&b].vn
-            ));
+            self.push_news(
+                Kat::Leben,
+                format!(
+                    "Trennung: {} und {}",
+                    self.residents[&a].vn, self.residents[&b].vn
+                ),
+            );
         }
     }
 
@@ -1089,7 +1097,7 @@ impl Simulation {
                 "{} und {} stellen im Rathaus einen Antrag auf Adoption",
                 self.residents[&a].vn, self.residents[&b].vn
             );
-            self.push_news(text);
+            self.push_entry(Kat::Leben, text, Some(a), None);
             return;
         }
         if let Some(kid) = self.adoptable().into_iter().next() {
@@ -1112,10 +1120,13 @@ impl Simulation {
                 r.eltern = vec![a, b];
                 r.nn = nn;
             });
-            self.push_news(format!(
-                "Adoption: {} lebt jetzt bei {} und {}",
-                self.residents[&kid].vn, self.residents[&a].vn, self.residents[&b].vn
-            ));
+            self.push_news(
+                Kat::Leben,
+                format!(
+                    "Adoption: {} lebt jetzt bei {} und {}",
+                    self.residents[&kid].vn, self.residents[&a].vn, self.residents[&b].vn
+                ),
+            );
             return;
         }
         // nach 2 Tagen ohne Kind: künstliche Befruchtung, wenn erforscht
@@ -1186,10 +1197,13 @@ impl Simulation {
             self.life.auswanderer_gesamt += 1;
         }
         if !ids.is_empty() {
-            self.push_news(format!(
-                "{} Einwohner wandern aus und warten auf eine Folgestadt",
-                ids.len()
-            ));
+            self.push_news(
+                Kat::Leben,
+                format!(
+                    "{} Einwohner wandern aus und warten auf eine Folgestadt",
+                    ids.len()
+                ),
+            );
         }
     }
 
