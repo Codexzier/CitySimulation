@@ -66,7 +66,7 @@ export function lineChart(container, points, { width = 300, height = 120, unit =
     const v = lo + ((hi - lo) * i) / 2;
     svg.append(svgEl('line', { x1: pad.l, x2: width - pad.r, y1: Y(v), y2: Y(v), class: i === 0 ? 'axis' : 'grid' }));
     const t = svgEl('text', { x: pad.l - 5, y: Y(v) + 3.5, class: 'tick', 'text-anchor': 'end' });
-    t.textContent = compactAxis && v >= 1000 ? `${fmt(v / 1000)}k` : decimals ? fmt1(v) : fmt(v);
+    t.textContent = compactAxis && Math.abs(v) >= 1000 ? `${fmt(v / 1000)}k` : decimals ? fmt1(v) : fmt(v);
     svg.append(t);
   }
   const xt0 = svgEl('text', { x: pad.l, y: height - 5, class: 'tick' });
