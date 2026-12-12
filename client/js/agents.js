@@ -82,6 +82,13 @@ export class AgentView {
     this.setLines(init.lines);
   }
 
+  // Alle Figuren ersetzen (sehr hohes Test-Tempo: leer, danach die laufenden Wege)
+  setAgents(list) {
+    this.agents.clear();
+    this.buildingEmotes.clear();
+    for (const a of list || []) this.upsert(a);
+  }
+
   // ------------------------------------------------------------------ Ereignisse
   upsert(msg) {
     const old = this.agents.get(msg.id);

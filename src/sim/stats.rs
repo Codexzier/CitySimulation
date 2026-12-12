@@ -60,6 +60,9 @@ pub struct Leistung {
     #[serde(serialize_with = "ser_num")]
     pub max_einwohner: f64,
     pub gedrosselt: bool,
+    /// erreichte Rate; liegt unter der gewählten, wenn das CPU-Budget nicht reicht
+    #[serde(serialize_with = "ser_num")]
+    pub rate: f64,
 }
 
 /// Einwohnerleben für Infoleiste und Verlauf.
@@ -254,6 +257,7 @@ impl Simulation {
                 limit: self.cfg.cpu_limit_prozent,
                 max_einwohner: round(self.perf.limit_einwohner),
                 gedrosselt: self.perf.gedrosselt,
+                rate: self.perf.rate_ist.min(self.rate()).round(),
             },
             zeit: self.cal.clock_info(self.sim_ms),
             wetter: self.weather.aktuell.clone(),

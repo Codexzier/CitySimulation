@@ -5,18 +5,43 @@
 //! Der Leistungswächter misst die CPU-Zeit des Prozesses im Verhältnis zur
 //! Rechenleistung des Rechners. Wird die Grenze erreicht, drosselt sich die
 //! Simulation und es ziehen keine weiteren Einwohner zu.
+//!
+//! Kommt die Simulation dem Tempo nicht hinterher (hohes Test-Tempo), rechnet ein Takt
+//! höchstens `step_budget_ms` lang; die restliche Zeit verfällt. So bleibt der Rechner
+//! in seiner CPU-Grenze und die Stadt läuft eben so schnell, wie es geht.
 
 use super::hub::{frame, PING};
+use crate::sim::model::Event;
 use crate::sim::Simulation;
 use crate::util::round;
 use axum::body::Bytes;
 use serde_json::json;
+use std::time::Instant;
 
 pub const SAVE_INTERVAL_MS: i64 = 5 * 60_000;
 pub const STATS_INTERVAL_MS: i64 = 2_000;
 pub const HEARTBEAT_MS: i64 = 15_000;
 const MAX_GAP_MS: i64 = 60_000;
 const MAX_STEP_MS: f64 = 30_000.0;
+/// Pause zwischen zwei Takten, solange die Simulation hinterherhängt.
+pub const BEHIND_SLEEP_MS: u64 = 100;
+
+/// Rechenzeit je Takt, wenn die Simulation hinterherhängt: Mit der Pause
+/// `BEHIND_SLEEP_MS` nutzt der Takt 80 % seines CPU-Anteils, höchstens aber 80 %
+/// eines Kerns (die Simulation rechnet auf einem Kern).
+pub fn step_budget_ms(sim: &Simulation) -> f64 {
+    let kerne = sim.cfg.cpu_kerne.max(1) as f64;
+    let anteil = (sim.cfg.cpu_limit_prozent / 100.0 * kerne).min(1.0) * 0.8;
+    BEHIND_SLEEP_MS as f64 * anteil / (1.0 - anteil)
+}
+
+/// Bewegungen und Gedankenblasen (entfallen bei sehr hohem Test-Tempo).
+fn is_figure_event(e: &Event) -> bool {
+    matches!(
+        e,
+        Event::Agent(_) | Event::Hide { .. } | Event::Emote { .. } | Event::BuildingEmote { .. }
+    )
+}
 
 /// CPU-Zeit des eigenen Prozesses (Benutzer + System) in Mikrosekunden.
 pub fn process_cpu_us() -> u64 {
@@ -102,6 +127,14 @@ pub struct Ticker {
     last_save: i64,
     last_heartbeat: i64,
     pub governor: Governor,
+    /// letzter Takt hat sein Budget aufgebraucht
+    behind: bool,
+    /// Messfenster für die erreichte Rate
+    win_sim: f64,
+    win_real: i64,
+    win_rate: f64,
+    /// fester Budgetwert für Tests
+    pub budget_override: Option<f64>,
 }
 
 impl Ticker {
@@ -112,35 +145,65 @@ impl Ticker {
             last_save: now_ms,
             last_heartbeat: now_ms,
             governor: Governor::new(cpu_us, wall_us),
+            behind: false,
+            win_sim: 0.0,
+            win_real: 0,
+            win_rate: 0.0,
+            budget_override: None,
         }
     }
 
+    /// Pause bis zum nächsten Takt.
     pub fn tick_ms(&self) -> u64 {
-        self.governor.tick_ms
+        if self.behind {
+            BEHIND_SLEEP_MS
+        } else {
+            self.governor.tick_ms
+        }
     }
 
     /// Ein Takt. `cpu_us`/`wall_us` sind die aktuellen Messwerte für den Leistungswächter.
     pub fn tick(&mut self, sim: &mut Simulation, now: i64, cpu_us: u64, wall_us: u64) -> TickOut {
         let mut out = TickOut::default();
-        let mut dt = (now - self.last_tick).clamp(0, MAX_GAP_MS) as f64 * sim.rate();
+        let elapsed = (now - self.last_tick).clamp(0, MAX_GAP_MS);
         self.last_tick = now;
+        let rate = sim.rate();
+        if rate != self.win_rate {
+            self.win_rate = rate;
+            self.win_sim = 0.0;
+            self.win_real = 0;
+        }
+        let budget = self.budget_override.unwrap_or_else(|| step_budget_ms(sim));
+        let started = Instant::now();
+        let mut dt = elapsed as f64 * rate;
+        let mut done = 0.0;
         // große Zeitsprünge in Teilschritten rechnen; ein Fehler darf den Takt nicht beenden
         let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             while dt > 0.0 {
                 let step = dt.min(MAX_STEP_MS);
                 sim.step(step);
                 dt -= step;
+                done += step;
+                if dt > 0.0 && started.elapsed().as_secs_f64() * 1000.0 >= budget {
+                    break;
+                }
             }
         }));
+        self.behind = stepped.is_ok() && dt > 0.0;
         if stepped.is_err() {
             (sim.log)("[sim] Fehler im Takt");
         }
+        self.win_sim += done;
+        self.win_real += elapsed;
         if sim.weather_changed {
             sim.weather_changed = false;
             out.frames.push(json_frame("w", sim.current_weather()));
         }
-        if !sim.outbox.is_empty() {
-            let events = std::mem::take(&mut sim.outbox);
+        let mut events = std::mem::take(&mut sim.outbox);
+        if !sim.figuren_sichtbar() {
+            events.retain(|e| !is_figure_event(e));
+        }
+        if !events.is_empty() {
             let data = json!({ "sim": round(sim.sim_ms) as i64, "real": now, "ev": events });
             out.frames.push(json_frame("d", &data));
             self.last_heartbeat = now;
@@ -148,6 +211,13 @@ impl Ticker {
         if now - self.last_stats >= STATS_INTERVAL_MS {
             self.last_stats = now;
             self.governor.measure(cpu_us, wall_us, sim);
+            sim.perf.rate_ist = if self.win_real > 0 {
+                self.win_sim / self.win_real as f64
+            } else {
+                rate
+            };
+            self.win_sim = 0.0;
+            self.win_real = 0;
             let data = json!({ "sim": round(sim.sim_ms) as i64, "real": now, "stats": sim.compute_stats() });
             out.frames.push(json_frame("s", &data));
             self.last_heartbeat = now;
@@ -218,8 +288,116 @@ mod tests {
         }
     }
 
+    mod step_budget_ms {
+        use super::*;
+
+        #[test]
+        fn raspberry_pi_gets_most_of_one_core() {
+            let mut s = sim(1);
+            s.cfg.cpu_kerne = 4;
+            s.cfg.cpu_limit_prozent = 30.0;
+            // 30 % von 4 Kernen = 1,2 Kerne, die Simulation nutzt höchstens 80 % von einem
+            assert!((step_budget_ms(&s) - 400.0).abs() < 1e-9);
+        }
+
+        #[test]
+        fn single_core_keeps_the_limit() {
+            let mut s = sim(1);
+            s.cfg.cpu_kerne = 1;
+            s.cfg.cpu_limit_prozent = 30.0;
+            let b = step_budget_ms(&s);
+            let anteil = b / (b + BEHIND_SLEEP_MS as f64);
+            assert!((anteil - 0.24).abs() < 1e-9, "80 % von 30 %");
+        }
+    }
+
     mod tick {
         use super::*;
+
+        fn events_in(frames: &[Bytes]) -> Vec<String> {
+            frames
+                .iter()
+                .map(text)
+                .filter(|f| f.starts_with("event: d\n"))
+                .flat_map(|f| {
+                    let v: serde_json::Value =
+                        serde_json::from_str(f.trim_start_matches("event: d\ndata: ").trim())
+                            .unwrap();
+                    v["ev"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|e| e["e"].as_str().unwrap().to_string())
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        }
+
+        #[test]
+        fn stops_at_the_budget_and_reports_the_reached_rate() {
+            let mut s = sim(3);
+            s.cfg.zeitraffer = 1.0;
+            s.set_tempo(100_000).unwrap();
+            let mut t = Ticker::new(10_000, 0, 0);
+            t.budget_override = Some(0.0);
+            t.tick(&mut s, 10_000, 0, 0);
+            let before = s.sim_ms;
+            let out = t.tick(&mut s, 12_500, 0, 0);
+            assert!(
+                (s.sim_ms - before - MAX_STEP_MS).abs() < 1e-6,
+                "nur ein Schritt statt 2,5 s · 100.000"
+            );
+            assert_eq!(t.tick_ms(), BEHIND_SLEEP_MS);
+            let st = out
+                .frames
+                .iter()
+                .map(text)
+                .find(|f| f.starts_with("event: s\n"))
+                .unwrap();
+            let v: serde_json::Value =
+                serde_json::from_str(st.trim_start_matches("event: s\ndata: ").trim()).unwrap();
+            assert_eq!(
+                v["stats"]["leistung"]["rate"], 12.0,
+                "30.000 ms in 2.500 ms"
+            );
+        }
+
+        #[test]
+        fn keeps_up_and_reports_the_chosen_rate_when_there_is_time() {
+            let mut s = sim(3);
+            s.cfg.zeitraffer = 1.0;
+            s.set_tempo(10).unwrap();
+            let mut t = Ticker::new(10_000, 0, 0);
+            t.tick(&mut s, 10_000, 0, 0);
+            t.tick(&mut s, 12_500, 0, 0);
+            assert_eq!(t.tick_ms(), t.governor.tick_ms);
+            assert_eq!(s.perf.rate_ist, 10.0);
+        }
+
+        #[test]
+        fn sends_no_movements_when_figures_are_hidden() {
+            let mut s = sim(3);
+            s.cfg.zeitraffer = 1.0;
+            let mut t = Ticker::new(0, 0, 0);
+            let mut shown = Vec::new();
+            for i in 1..40 {
+                shown.extend(events_in(&t.tick(&mut s, i * 30_000, 0, 0).frames));
+            }
+            assert!(shown.iter().any(|e| e == "a"), "bei x1 laufen Figuren");
+            s.set_tempo(10_000).unwrap();
+            let mut hidden = Vec::new();
+            for i in 40..44 {
+                hidden.extend(events_in(&t.tick(&mut s, i * 30_000, 0, 0).frames));
+            }
+            assert!(hidden.iter().any(|e| e == "figuren"));
+            assert!(hidden.iter().any(|e| e == "tempo"));
+            assert!(
+                !hidden
+                    .iter()
+                    .any(|e| ["a", "h", "m", "bm"].contains(&e.as_str())),
+                "keine Bewegungen: {hidden:?}"
+            );
+        }
 
         #[test]
         fn first_tick_sends_stats_and_advances_time() {

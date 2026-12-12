@@ -509,6 +509,8 @@ pub struct Perf {
     pub cpu: f64,
     pub limit_einwohner: f64,
     pub gedrosselt: bool,
+    /// tatsächlich erreichte Rate (Simulationsmillisekunden je echter Millisekunde)
+    pub rate_ist: f64,
 }
 
 /// Ereignisse im Live-Datenstrom (`event: d`).
@@ -558,6 +560,9 @@ pub enum Event {
     /// Test-Tempo umgestellt: Browser rechnen mit der neuen Rate weiter
     #[serde(rename = "tempo")]
     Tempo { tempo: crate::sim::tempo::TempoView },
+    /// Figuren aus (sehr hohes Test-Tempo) oder wieder an, dann mit allen laufenden Wegen
+    #[serde(rename = "figuren")]
+    Figuren { an: bool, agents: Vec<AgentMsg> },
     #[serde(rename = "hist")]
     Hist {
         #[serde(skip_serializing_if = "Option::is_none")]

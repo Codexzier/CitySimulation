@@ -148,14 +148,26 @@ async function openInfo(typ, id, focus = false) {
 
 // ------------------------------------------------------------------ Datenstrom
 // Neue Rate ab jetzt: die bisherige Zeit bleibt, nur das Tempo ändert sich
+function setRate(rate) {
+  if (!rate || rate === clock.rate) return;
+  clock.simAt = simNow();
+  clock.perfAt = performance.now();
+  clock.rate = rate;
+  if (agents) agents.rate = rate;
+}
+
 function applyTempo(tempo) {
-  if (tempo.rate !== clock.rate) {
-    clock.simAt = simNow();
-    clock.perfAt = performance.now();
-    clock.rate = tempo.rate;
-    if (agents) agents.rate = tempo.rate;
-  }
+  setRate(tempo.rate);
   ui.setTempo(tempo);
+}
+
+// Kommt der Server dem Test-Tempo nicht hinterher, läuft die Uhr mit der erreichten Rate
+function applyReachedRate(rate) {
+  if (!rate) return;
+  ui.setTempoIst(rate);
+  const want = ui.tempo?.rate || rate;
+  const target = Math.min(rate, want);
+  if (Math.abs(target - clock.rate) > clock.rate * 0.05) setRate(target);
 }
 
 function sync(sim) {
@@ -200,6 +212,7 @@ function onDelta(msg) {
   if (!initData) return;
   sync(msg.sim);
   const now = performance.now();
+  let hist = false;
   for (const ev of msg.ev) {
     switch (ev.e) {
       case 'a': agents.upsert(ev); break;
@@ -215,13 +228,15 @@ function onDelta(msg) {
         agents.setLines(ev.lines);
         break;
       case 'news': ui.news(ev.text); break;
-      case 'hist': ui.addHistory(ev); break;
+      case 'hist': ui.addHistory(ev, false); hist = true; break;
       case 'forschung': research.onEvent(ev.stand); break;
       case 'ende': ending.load(); break;
       case 'tempo': applyTempo(ev.tempo); break;
+      case 'figuren': agents.setAgents(ev.agents); break;
       default: break;
     }
   }
+  if (hist) ui.renderHistory();
 }
 
 function connect() {
@@ -232,6 +247,7 @@ function connect() {
     const msg = JSON.parse(e.data);
     if (!initData) return;
     sync(msg.sim);
+    applyReachedRate(msg.stats.leistung?.rate);
     ui.updateStats(msg.stats);
     research.updateSummary(msg.stats.forschung);
     env.air = msg.stats.luft.index;

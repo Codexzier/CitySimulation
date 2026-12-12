@@ -143,6 +143,7 @@ impl Simulation {
             cpu: 0.0,
             limit_einwohner: cfg.max_einwohner,
             gedrosselt: false,
+            rate_ist: cfg.zeitraffer,
         };
         Self {
             cal,

@@ -252,12 +252,20 @@ async fn test_tempo_can_be_read_and_switched() {
     let v = json(call(&app, "/api/tempo", &[]).await).await;
     assert_eq!(v["erlaubt"], true);
     assert_eq!(v["faktor"], 1);
-    assert_eq!(v["stufen"], serde_json::json!([1, 10, 50, 100]));
+    assert_eq!(
+        v["stufen"],
+        serde_json::json!([1, 10, 50, 100, 1000, 10000, 100000])
+    );
+    assert_eq!(v["figuren"], true);
     let res = post(&app, "/api/tempo", r#"{"faktor":50}"#).await;
     assert_eq!(res.status(), StatusCode::OK);
     let v = json(res).await;
     assert_eq!(v["faktor"], 50);
     assert_eq!(v["rate"], 50.0);
+    let res = post(&app, "/api/tempo", r#"{"faktor":100000}"#).await;
+    assert_eq!(json(res).await["figuren"], false);
+    let res = post(&app, "/api/tempo", r#"{"faktor":50}"#).await;
+    assert_eq!(res.status(), StatusCode::OK);
     let res = post(&app, "/api/tempo", r#"{"faktor":7}"#).await;
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
     let res = post(&app, "/api/tempo", "schnell").await;

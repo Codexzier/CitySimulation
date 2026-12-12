@@ -64,7 +64,11 @@ impl Simulation {
             .keys()
             .filter_map(|id| self.client_building(*id))
             .collect();
-        let agents: Vec<Event> = self.visible.values().cloned().map(Event::Agent).collect();
+        let agents: Vec<Event> = if self.figuren_sichtbar() {
+            self.visible.values().cloned().map(Event::Agent).collect()
+        } else {
+            Vec::new()
+        };
         let emotes: Map<String, Value> = EMOTES
             .iter()
             .map(|(k, sym, _)| (k.to_string(), json!(sym)))

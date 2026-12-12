@@ -62,21 +62,23 @@ export class UI {
     }
   }
 
-  // Test-Tempo x1/x10/x50/x100 (nur zum Testen; ausgeblendet mit TEST_TEMPO=aus)
+  // Test-Tempo x1 bis x100.000 (nur zum Testen; ausgeblendet mit TEST_TEMPO=aus)
   setTempo(tempo) {
     const box = $('tempo');
+    this.tempo = tempo;
     if (!tempo?.erlaubt) {
       box.hidden = true;
       return;
     }
-    if (!box.dataset.stufen) {
+    if (box.dataset.stufen !== tempo.stufen.join(',')) {
+      for (const b of box.querySelectorAll('button')) b.remove();
       for (const f of tempo.stufen) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'knopf';
         b.dataset.faktor = String(f);
-        b.textContent = `x${f}`;
-        b.title = f === 1 ? 'Normales Tempo' : `Simulation ${f}-mal so schnell (nur zum Testen)`;
+        b.textContent = `x${fmt(f)}`;
+        b.title = f === 1 ? 'Normales Tempo' : `Simulation bis zu ${fmt(f)}-mal so schnell (nur zum Testen)`;
         b.addEventListener('click', () => this.onTempo?.(f));
         box.appendChild(b);
       }
@@ -87,6 +89,26 @@ export class UI {
     for (const b of box.querySelectorAll('button')) {
       b.setAttribute('aria-pressed', String(Number(b.dataset.faktor) === tempo.faktor));
     }
+    this.setTempoIst(tempo.rate);
+  }
+
+  // Erreichtes Tempo: liegt unter der Stufe, wenn der Rechner nicht schneller kann
+  setTempoIst(rate) {
+    const t = this.tempo;
+    if (!t?.erlaubt || !rate) return;
+    const basis = t.rate / t.faktor;
+    const ist = rate / basis;
+    const hinten = ist < t.faktor * 0.9;
+    let text = 'Test-Tempo';
+    if (hinten) text += ` · erreicht x${fmt(ist)}`;
+    else if (!t.figuren) text += ' · ohne Figuren';
+    const label = $('tempoTitel');
+    label.textContent = text;
+    label.title = [
+      'Nur zum Testen: beschleunigt die ganze Simulation für alle Zuschauer.',
+      hinten ? `Mehr schafft der Server innerhalb seiner CPU-Grenze gerade nicht (x${fmt(ist)} statt x${fmt(t.faktor)}).` : '',
+      t.figuren ? '' : 'Ab x10.000 werden keine Figuren mehr gezeigt.',
+    ].filter(Boolean).join(' ');
   }
 
   setEmotes(assets) {
@@ -220,7 +242,7 @@ export class UI {
   }
 
   // ------------------------------------------------------------------ Verlauf
-  addHistory(ev) {
+  addHistory(ev, render = true) {
     if (ev.stunde) {
       this.history.stunden.push(ev.stunde);
       if (this.history.stunden.length > 168) this.history.stunden.shift();
@@ -229,7 +251,7 @@ export class UI {
       this.history.tage.push(ev.tag);
       while (this.history.tage.length > this.historyDays) this.history.tage.shift();
     }
-    this.renderHistory();
+    if (render) this.renderHistory();
   }
 
   series() {

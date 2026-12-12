@@ -58,6 +58,14 @@ Der Spielstand liegt in `./data/stadt.json.gz` und wird alle 5 Minuten sowie bei
 Stoppen (`docker compose down`) gespeichert. Nach einem Neustart läuft die Stadt dort
 weiter, wo sie aufgehört hat.
 Ein Spielstand der Node-Fassung (`FirstSimulation`) wird unverändert übernommen.
+`START_EINWOHNER` wirkt nur bei einer neuen Stadt. Für eine neue Stadt den Spielstand
+beiseitelegen:
+
+```bash
+docker compose down
+mv data/stadt.json.gz data/stadt-alt.json.gz
+docker compose up -d
+```
 
 ### Swap einrichten
 
@@ -267,12 +275,16 @@ auf etwa 1.500 Einwohner; Mangel und Unzufriedenheit senken den Kinderwunsch, di
 kann auch schrumpfen und aussterben. Mit `ZEITRAFFER` läuft alles gleichmäßig schneller.
 
 **Test-Tempo (nur zum Testen):** Unten rechts, links neben „Übersicht“, stellt der Schalter
-„Test-Tempo“ die laufende Stadt auf x1, x10, x50 oder x100. Das gilt für alle Zuschauer und
-kommt zu `ZEITRAFFER` hinzu. Bei x100 dauert ein Tag knapp 15 Minuten, ein Jahr etwa
-19 Stunden. Die Stufe wird nicht gespeichert, nach einem Neustart läuft die Stadt wieder
-mit x1. Per API: `GET /api/tempo`, `POST /api/tempo` mit `{"faktor":50}`. Mit
-`TEST_TEMPO=aus` verschwindet der Schalter; das wird so, sobald mehrere Städte über die
-Einrichtungsseite laufen.
+„Test-Tempo“ die laufende Stadt auf x1, x10, x50, x100, x1.000, x10.000 oder x100.000. Das
+gilt für alle Zuschauer und kommt zu `ZEITRAFFER` hinzu. Bei x100 dauert ein Tag knapp
+15 Minuten, bei x1.000 etwa 86 Sekunden. Ab einer Rate von 5.000 (x10.000) zeigt die Ansicht
+keine Figuren mehr, sonst würden Pi, WLAN und Browser mit Wegen überschwemmt, die nur
+Millisekunden dauern. Schafft der Server das gewählte Tempo nicht innerhalb von
+`CPU_LIMIT_PROZENT`, rechnet er je Takt nur so lange, wie die Grenze erlaubt (höchstens 80 %
+eines Kerns); der Schalter zeigt dann „erreicht x…“. Die Stufe wird nicht gespeichert, nach
+einem Neustart läuft die Stadt wieder mit x1. Per API: `GET /api/tempo`, `POST /api/tempo`
+mit `{"faktor":1000}`. Mit `TEST_TEMPO=aus` verschwindet der Schalter; das wird so, sobald
+mehrere Städte über die Einrichtungsseite laufen.
 
 ## Leistung (30 % des Raspberry Pi)
 
@@ -306,7 +318,7 @@ Einrichtungsseite laufen.
 | `JAHR_TAGE` | `80` | Länge eines Jahres (4 Jahreszeiten zu je 20 Tagen) |
 | `HISTORIE_TAGE` | `300` | Länge des gespeicherten Verlaufs |
 | `ZEITRAFFER` | `1` | beschleunigt die gesamte Simulation (z. B. `60` zum Ausprobieren) |
-| `TEST_TEMPO` | `an` | Schalter x1/x10/x50/x100 in der Ansicht (nur zum Testen, `aus` blendet ihn aus) |
+| `TEST_TEMPO` | `an` | Schalter x1 bis x100.000 in der Ansicht (nur zum Testen, `aus` blendet ihn aus) |
 | `ZU_FUSS_BLOECKE` | `4` | bis zu dieser Entfernung wird zu Fuß gegangen |
 | `TRAM_SCHWELLE` | `30` | Autopendler je Tag zwischen zwei Vierteln, ab denen eine Straßenbahn gebaut wird |
 | `MAX_TRAM_LINIEN` | `6` | höchstens so viele Straßenbahnlinien |
@@ -411,7 +423,7 @@ src/sim/research.rs          Forschungszentrum, Forschungspunkte, Auswahl, freig
 src/sim/life.rs              Einwohnerleben: Eigenschaften, Lebensphasen, Haushalte, Schule, Ehe, Geburt, Adoption, Auswanderung, Endauswertung
 src/sim/social.rs            Beziehungen: Nähe, Treffen, Freundschaften, Partnerwahl
 src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
-src/sim/tempo.rs             Test-Tempo x1/x10/x50/x100 (nur zum Testen)
+src/sim/tempo.rs             Test-Tempo x1 bis x100.000 (nur zum Testen)
 src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser
 client/                      Browser-Ansicht (three.js): Stadt, Figuren, Bahnen, Licht, Wetter, Oberfläche
 ```

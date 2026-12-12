@@ -38,7 +38,7 @@ services:
       JAHR_TAGE: "80"               # 4 Jahreszeiten zu je 20 Tagen
       HISTORIE_TAGE: "300"
       ZEITRAFFER: "1"
-      TEST_TEMPO: "an"              # Schalter x1/x10/x50/x100 in der Ansicht, nur zum Testen
+      TEST_TEMPO: "an"              # Schalter x1 bis x100.000 in der Ansicht, nur zum Testen
 
       # --- Verkehr
       ZU_FUSS_BLOECKE: "4"          # bis zu 4 Häuserblocks gehen die Einwohner zu Fuß
