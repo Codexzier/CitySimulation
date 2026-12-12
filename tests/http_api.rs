@@ -86,6 +86,12 @@ async fn info_finds_building_and_answers_404_for_unknown() {
     assert_eq!(res.status(), StatusCode::OK);
     let v = json(res).await;
     assert!(v.is_object());
+    let z = v["zustand"].as_u64().expect("Gebäudezustand");
+    assert!((1..=100).contains(&z));
+    let res = call(&a, "/api/info?typ=person&id=1", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let p = json(res).await;
+    assert!(p["einkommen"].is_number() && p["haushaltseinkommen"].is_number());
     let res = call(&a, "/api/info?typ=person&id=99999", &[]).await;
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
     assert_eq!(json(res).await["fehler"], "nicht gefunden");

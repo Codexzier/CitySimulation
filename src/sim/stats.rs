@@ -111,6 +111,16 @@ pub struct Stats {
     pub wetter: Weather,
     pub versorgung: SupplyStats,
     pub forschung: ResearchSummary,
+    pub wirtschaft: WirtschaftStats,
+}
+
+/// Wirtschaftsansicht: System und die Kennzahlen des letzten Tages.
+#[derive(Debug, Clone, Serialize)]
+pub struct WirtschaftStats {
+    pub system: crate::sim::economy::System,
+    pub name: &'static str,
+    #[serde(flatten)]
+    pub k: crate::sim::economy::Kennzahlen,
 }
 
 impl Simulation {
@@ -263,6 +273,11 @@ impl Simulation {
             wetter: self.weather.aktuell.clone(),
             versorgung: self.supply_stats(),
             forschung: self.research_summary(),
+            wirtschaft: WirtschaftStats {
+                system: self.economy.system,
+                name: self.economy.system.name(),
+                k: self.economy.kennzahlen.clone(),
+            },
         }
     }
 }

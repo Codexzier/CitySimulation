@@ -286,6 +286,12 @@ pub struct Resident {
     /// Generation (Startbürger 1)
     #[serde(default)]
     pub gen: u16,
+    /// eigenes Einkommen am letzten Tag (Taler, ab M4)
+    #[serde(default)]
+    pub einkommen: f32,
+    /// Haushaltseinkommen je Kopf am letzten Tag (Taler)
+    #[serde(default)]
+    pub haushalt: f32,
     #[serde(skip)]
     pub seq: u64,
     #[serde(skip)]
@@ -391,6 +397,9 @@ pub struct HourSample {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DaySample {
     pub tag: i64,
+    /// Kennzahlen der Wirtschaft (ab M4)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wirtschaft: Option<crate::sim::economy::Kennzahlen>,
     pub datum: String,
     pub jahr: i64,
     pub einwohner: usize,

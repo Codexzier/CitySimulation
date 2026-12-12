@@ -42,6 +42,8 @@ pub struct Config {
     /// Schalter x1/x10/x50/x100 in der Ansicht, nur zum Testen (`TEST_TEMPO=an|aus`);
     /// wird abgestellt, sobald mehrere Städte über die Einrichtungsseite laufen (B8).
     pub test_tempo: bool,
+    /// Wirtschaftssystem einer neuen Stadt (`WIRTSCHAFT`); ein Spielstand behält seins.
+    pub wirtschaft: crate::sim::economy::System,
     pub tag_nacht_wechsel_ms: f64,
     pub einwohner_pro_stunde: f64,
     /// Zuzug: aus (Standard, nur Geburten), selten (höchstens 1 je Tag) oder stuendlich
@@ -138,6 +140,13 @@ impl Config {
                 .map(|_| num("SEED", 1.0, 1.0, 2_147_483_648.0).round() as u32),
 
             zeitraffer: num("ZEITRAFFER", 1.0, 0.1, 100_000.0),
+            wirtschaft: {
+                let t = text("WIRTSCHAFT", "kapitalismus");
+                crate::sim::economy::System::parse(&t).unwrap_or_else(|| {
+                    eprintln!("[config] WIRTSCHAFT=\"{t}\" unbekannt (kapitalismus|planwirtschaft|kommunismus|grundeinkommen), verwende kapitalismus");
+                    crate::sim::economy::System::Kapitalismus
+                })
+            },
             test_tempo: match text("TEST_TEMPO", "an").to_lowercase().as_str() {
                 "an" | "ja" | "1" | "true" => true,
                 "aus" | "nein" | "0" | "false" => false,
@@ -288,6 +297,24 @@ mod tests {
             assert_eq!(c.forschung_auto_wahl_tage, 30);
             assert_eq!(c.forschung_punkte, 0.1);
             assert_eq!(c.forschung_schluessel.as_deref(), Some("geheim"));
+        }
+
+        #[test]
+        fn economy_defaults_to_capitalism_and_accepts_all_four() {
+            use crate::sim::economy::System;
+            assert_eq!(cfg(&[]).wirtschaft, System::Kapitalismus);
+            assert_eq!(
+                cfg(&[("WIRTSCHAFT", "Grundeinkommen")]).wirtschaft,
+                System::Grundeinkommen
+            );
+            assert_eq!(
+                cfg(&[("WIRTSCHAFT", "planwirtschaft")]).wirtschaft,
+                System::Planwirtschaft
+            );
+            assert_eq!(
+                cfg(&[("WIRTSCHAFT", "Tausch")]).wirtschaft,
+                System::Kapitalismus
+            );
         }
 
         #[test]

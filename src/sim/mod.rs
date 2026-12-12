@@ -6,6 +6,7 @@
 
 pub mod calendar;
 pub mod catalog;
+pub mod economy;
 pub mod emotes;
 pub mod environment;
 pub mod hourly;
@@ -100,6 +101,8 @@ pub struct Simulation {
     pub life: life::Life,
     /// Nähe zwischen Einwohnern (Baustein B5)
     pub social: social::Social,
+    /// Wirtschaft (ab M4)
+    pub economy: economy::Economy,
 
     pub seed: u32,
     pub rng: Rng,
@@ -166,6 +169,7 @@ impl Simulation {
             research: research::Research::default(),
             life: life::Life::default(),
             social: social::Social::default(),
+            economy: economy::Economy::new(cfg.wirtschaft),
             seed: 0,
             rng,
             blocks: cfg.stadt_bloecke,
@@ -261,6 +265,9 @@ impl Simulation {
         self.next_bid = 1;
         self.founded = iso(self.clock.now());
         self.init_runtime();
+        // während der Gründung bekommen alle Startbewohner Arbeit (start_economy beendet das)
+        self.economy = economy::Economy::new(self.cfg.wirtschaft);
+        self.economy.gruendung = true;
         self.transit.build_ring(&mut self.world, 0.0);
         for d in IND_DISTRICTS {
             self.build_factory(d);
@@ -281,6 +288,8 @@ impl Simulation {
         }
         // Bauernhöfe für 1/5 der Einwohner, Lager zum Start gefüllt
         self.start_supply();
+        // Wirtschaft: Kasse, Preise und Gebäudezustand der neuen Stadt
+        self.start_economy();
         self.world.update_roads();
         self.update_weather();
         self.outbox.clear();

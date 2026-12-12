@@ -349,6 +349,7 @@ export class UI {
       html += row('Arbeitgeber', info.arbeitgeber ? escapeHtml(info.arbeitgeber) : null);
       html += row('Schicht', info.arbeitgeber ? info.schicht : null);
       html += row('Wohnort', info.wohnort ? escapeHtml(info.wohnort) : 'ohne Wohnung');
+      html += row('Einkommen', info.einkommen !== undefined ? `${fmt(info.einkommen)} Taler am Tag${info.haushaltseinkommen ? ` · Haushalt ${fmt(info.haushaltseinkommen)} je Kopf` : ''}` : null);
       html += row('Arbeitsweg', info.verkehrsmittel !== '–' ? `${info.verkehrsmittel}${info.pendelzeit ? `, ${fmt(info.pendelzeit)} s` : ''}` : null);
       html += row('Schule', info.schule ? escapeHtml(info.schule) : null);
       html += row('Partner/in', info.partner ? `${escapeHtml(info.partner)} ${this.emoteIcon('verliebt')}` : null);
@@ -378,6 +379,7 @@ export class UI {
       }
       html += row('Ø Glück', info.glueck !== null ? `${fmt(info.glueck)} % (${glueckText(info.glueck)})` : null);
       html += row('Luftqualität', `${fmt(info.luft)}/100 (${airStatus(info.luft).text})`);
+      html += row('Zustand', info.zustand !== undefined ? `${fmt(info.zustand)} %${info.zustand <= 30 ? ' (wird bald ersetzt)' : ''}` : null);
       html += '</dl>';
       if (info.schluessel === 'forschungszentrum') html += '<button id="forschungOeffnen" class="knopf primaer">Forschungsweg wählen</button>';
       if (info.personen?.length) html += `<h3>${info.art === 'Wohngebäude' ? 'Bewohner' : 'Belegschaft'}</h3><ul class="personen">${info.personen.map((p) => this.personRow(p)).join('')}</ul>`;

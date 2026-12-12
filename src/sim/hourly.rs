@@ -88,10 +88,19 @@ impl Simulation {
             if job.kind == BuildingKind::Industrie {
                 h += fx(Ziel::GlueckFabrik);
             }
-        } else {
-            // BGE und Post-Arbeit-Gesellschaft nehmen den Ärger über Arbeitslosigkeit
+        } else if self.economy.system != super::economy::System::Grundeinkommen {
+            // BGE und Post-Arbeit-Gesellschaft nehmen den Ärger über Arbeitslosigkeit;
+            // im Grundeinkommen-System ist Arbeitslosigkeit freiwillig und kein Drama
             h -= 18.0 * (1.0 + fx(Ziel::ArbeitslosAerger)).max(0.0);
         }
+        // KI und Autonome Fertigung: Fabrikarbeiter fürchten um ihre Stelle (bis KI-Ethik)
+        if job.is_some_and(|j| j.kind == BuildingKind::Industrie)
+            && (self.research.has("T8") || self.research.has("T11"))
+        {
+            h -= 4.0 * (1.0 + fx(Ziel::AutomationAerger)).max(0.0);
+        }
+        // Wirtschaft: Haushaltslage, Warenmangel, Lohnanreiz
+        h += self.economy_happiness(r);
         if r.w {
             h += fx(Ziel::GlueckFrauen);
         }
@@ -222,8 +231,10 @@ impl Simulation {
         let lv = st.bebauung.wohngebaeude;
         let supply = self.close_supply_day();
         self.research_day();
+        self.economy_day();
         let day = DaySample {
             tag: round(t / DAY) as i64,
+            wirtschaft: Some(self.economy.kennzahlen.fuer_verlauf()),
             datum: self.clock.now().format("%Y-%m-%d").to_string(),
             jahr: ((t - 1.0) / self.cfg.jahr_ms).floor() as i64 + 1,
             einwohner: st.einwohner,

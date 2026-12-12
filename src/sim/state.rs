@@ -7,7 +7,9 @@
 //! gefülltem Lager, ohne Forschung, und ihre Einwohner bekommen Eigenschaften,
 //! eine neue Lebensdauer (Restleben bleibt) und Bekannte im Viertel. Gebäude speichern
 //! Katalogschlüssel und Variante statt Modellpfad (siehe `catalog::migrate`).
+//! `wirtschaft` (ab M4) hält System, Kasse, Preisniveau und Gebäudezustand.
 
+use super::economy::Economy;
 use super::life::Life;
 use super::model::*;
 use super::paths::PathFinder;
@@ -68,6 +70,9 @@ pub struct SavedState {
     /// Beziehungen je Paar `[a, b, Nähe]` (ab M3)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beziehungen: Option<Vec<(u32, u32, f32)>>,
+    /// Wirtschaft (ab M4); ältere Stände starten mit dem eingestellten System
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wirtschaft: Option<Economy>,
 }
 
 fn matrix_ok(m: &[Vec<f64>]) -> bool {
@@ -118,6 +123,7 @@ impl Simulation {
             forschung: Some(self.research.clone()),
             leben: Some(self.life.clone()),
             beziehungen: Some(self.social.to_saved()),
+            wirtschaft: Some(self.economy.clone()),
         }
     }
 
@@ -245,6 +251,21 @@ impl Simulation {
                 self.social = Social::default();
                 self.seed_friendships();
             }
+        }
+        // Wirtschaft: das System bleibt das der Gründung (kein Wechsel, Rückfrage 2)
+        match s.wirtschaft {
+            Some(e) => {
+                if e.system != self.cfg.wirtschaft {
+                    (self.log)(&format!(
+                        "[wirtschaft] Die Stadt lebt im System {}; WIRTSCHAFT={} gilt nur für eine neue Stadt",
+                        e.system.name(),
+                        self.cfg.wirtschaft.name()
+                    ));
+                }
+                self.economy = e;
+                self.init_condition();
+            }
+            None => self.start_economy(),
         }
         // Wer gerade Schicht hat, ist nach dem Laden direkt bei der Arbeit.
         let h = self.hod();
@@ -418,6 +439,35 @@ mod tests {
                 assert!(t.phase(r) >= crate::sim::model::Phase::Ausbildung);
             }
             assert_eq!(t.life.hoechstzahl, 8);
+        }
+
+        #[test]
+        fn economy_keeps_its_system_and_cash() {
+            let mut s = sim(25);
+            s.economy.kasse = 12_345.0;
+            s.economy.grundeinkommen = 33.0;
+            let saved = s.serialize();
+            // eine andere Einstellung gilt nur für eine neue Stadt
+            let mut c = cfg(25);
+            c.wirtschaft = crate::sim::economy::System::Kapitalismus;
+            let mut t = quiet_sim(c);
+            t.init(Some(saved));
+            assert_eq!(t.economy.system, crate::sim::economy::System::Kommunismus);
+            assert_eq!(t.economy.kasse, 12_345.0);
+            assert_eq!(t.economy.grundeinkommen, 33.0);
+            assert_eq!(t.economy.zustand.len(), t.buildings.len());
+        }
+
+        #[test]
+        fn saves_without_economy_start_one() {
+            let s = sim(26);
+            let mut saved = s.serialize();
+            saved.wirtschaft = None;
+            let mut t = quiet_sim(cfg(26));
+            t.init(Some(saved));
+            assert_eq!(t.economy.kasse, crate::sim::economy::START_KASSE);
+            assert_eq!(t.economy.zustand.len(), t.buildings.len());
+            assert!(t.economy.zustand.values().all(|z| (40..=100).contains(z)));
         }
 
         #[test]

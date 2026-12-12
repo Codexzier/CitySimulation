@@ -192,7 +192,11 @@ impl Simulation {
     }
 
     pub fn phase(&self, r: &Resident) -> Phase {
-        let age = self.age_days(r);
+        self.phase_at(r, self.age_days(r))
+    }
+
+    /// Lebensphase bei einem anderen Alter (Tage), etwa für die Planung.
+    pub fn phase_at(&self, r: &Resident, age: f64) -> Phase {
         let k = self.youth_scale(r);
         if age < KIND_TAGE * k {
             Phase::Kind
@@ -332,6 +336,8 @@ impl Simulation {
             schule: None,
             antrag: 0.0,
             gen: 1,
+            einkommen: 0.0,
+            haushalt: 0.0,
             seq: 0,
             trip: None,
             place: None,

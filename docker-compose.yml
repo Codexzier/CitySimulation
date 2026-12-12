@@ -40,6 +40,10 @@ services:
       ZEITRAFFER: "1"
       TEST_TEMPO: "an"              # Schalter x1 bis x100.000 in der Ansicht, nur zum Testen
 
+      # --- Wirtschaft: kapitalismus, planwirtschaft, kommunismus oder grundeinkommen
+      # (gilt ab der Gründung; ein gespeicherter Spielstand behält sein System)
+      WIRTSCHAFT: "kapitalismus"
+
       # --- Verkehr
       ZU_FUSS_BLOECKE: "4"          # bis zu 4 Häuserblocks gehen die Einwohner zu Fuß
       TRAM_SCHWELLE: "30"           # Autopendler je Tag, ab denen eine Straßenbahn gebaut wird

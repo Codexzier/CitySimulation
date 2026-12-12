@@ -140,10 +140,14 @@ impl Simulation {
     }
 
     /// Angestellte des Forschungszentrums ab Platz 21 arbeiten im Homeoffice.
+    /// Fabrik-Büroberufe arbeiten mit Computer und Internet zum Teil im Homeoffice.
     pub fn homeoffice(&self, r: &Resident) -> bool {
         let Some(b) = r.job.and_then(|j| self.buildings.get(&j)) else {
             return false;
         };
+        if self.factory_homeoffice(r, b) {
+            return true;
+        }
         b.key == ZENTRUM
             && b.arbeiter
                 .iter()
@@ -287,13 +291,17 @@ impl Simulation {
         let base = staff as f64 * self.cfg.forschung_punkte;
         match self.research.aktiv.as_deref().and_then(tech::get) {
             Some(st) => {
-                let pts = base * (1.0 + tech::tempo_bonus(&self.research.wirkung, st.zweig));
+                let pts = base
+                    * (1.0 + tech::tempo_bonus(&self.research.wirkung, st.zweig))
+                    * self.research_factor();
                 self.research.zuletzt = r1(pts);
                 self.research.punkte += pts;
                 self.check_research();
             }
             None => {
-                let pts = base * (1.0 + self.effect(Ziel::ForschungTempo).min(1.0));
+                let pts = base
+                    * (1.0 + self.effect(Ziel::ForschungTempo).min(1.0))
+                    * self.research_factor();
                 self.research.zuletzt = r1(pts);
                 self.research.vorrat += pts;
                 self.research.ohne_wahl_tage += 1;

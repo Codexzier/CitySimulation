@@ -596,7 +596,8 @@ impl Simulation {
                 continue;
             }
             match r.job.and_then(|j| self.buildings.get(&j)) {
-                None => jobless.push(r.id),
+                None if self.wants_job(r) => jobless.push(r.id),
+                None => {}
                 Some(b) if b.kind == BuildingKind::Industrie && b.key != POWER_PLANT => {
                     factory.push(r.id)
                 }

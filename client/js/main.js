@@ -10,6 +10,7 @@ import { PerfGovernor } from './perf.js';
 import { UI } from './ui.js';
 import { ResearchPanel } from './research.js';
 import { EndPanel } from './ending.js';
+import { EconomyPanel } from './economy.js';
 
 const canvas = document.getElementById('szene');
 const probe = new PerfGovernor({});
@@ -55,6 +56,7 @@ const ui = new UI({
 });
 const research = new ResearchPanel({ onNews: (t) => ui.news(t) });
 const ending = new EndPanel();
+const economy = new EconomyPanel({ getHistory: () => ui.history });
 ui.onResearch = () => research.toggle(true);
 ui.onTempo = async (faktor) => {
   try {
@@ -199,6 +201,7 @@ function onInit(init) {
   agents.reset(init);
   ui.setInit(init);
   research.updateSummary(init.stats.forschung);
+  economy.update(init.stats.wirtschaft);
   if (init.stats.leben?.ausgestorben) ending.load();
   if (research.open) research.load();
   env.air = init.stats.luft.index;
@@ -236,7 +239,10 @@ function onDelta(msg) {
       default: break;
     }
   }
-  if (hist) ui.renderHistory();
+  if (hist) {
+    ui.renderHistory();
+    economy.onHistory();
+  }
 }
 
 function connect() {
@@ -250,6 +256,7 @@ function connect() {
     applyReachedRate(msg.stats.leistung?.rate);
     ui.updateStats(msg.stats);
     research.updateSummary(msg.stats.forschung);
+    economy.update(msg.stats.wirtschaft);
     env.air = msg.stats.luft.index;
   });
   es.addEventListener('w', (e) => {

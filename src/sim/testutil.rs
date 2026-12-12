@@ -10,6 +10,8 @@ pub(crate) fn cfg(seed: u32) -> Config {
         stadt_name: "Teststadt".into(),
         start_einwohner: 8,
         zuzug_modus: crate::config::ZuzugModus::Stuendlich,
+        // ohne Konjunktur, Forschungs- und Emissionsfaktoren wie vor der Wirtschaft
+        wirtschaft: crate::sim::economy::System::Kommunismus,
         ..Config::default()
     }
 }

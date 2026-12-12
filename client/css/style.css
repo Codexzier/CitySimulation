@@ -338,3 +338,33 @@ ul.personen { list-style: none; padding: 0; margin: 0; }
 @media (max-width: 700px) {
   .zweig { grid-template-columns: 1fr; }
 }
+
+/* Wirtschaft */
+.wirtschaft {
+  background: none; border: 0; border-right: 1px solid var(--border); cursor: pointer; text-align: left;
+  flex-direction: column; gap: 1px; border-radius: 0; min-width: 96px; color: inherit; font: inherit;
+}
+.wirtschaft:hover, .wirtschaft[aria-expanded="true"] { background: rgba(255, 255, 255, 0.05); }
+.wirtschaft:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#wirtschaftPanel {
+  top: calc(var(--hud-h, 96px) + 8px); left: 50%; transform: translateX(-50%);
+  width: min(820px, calc(100vw - 24px)); max-height: calc(100vh - var(--hud-h, 96px) - 24px); overflow: auto;
+  padding: 14px 18px 16px;
+}
+.leitwerte { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 10px 0 8px; }
+.leitwert { display: flex; flex-direction: column; min-width: 110px; }
+.leitwert .wert { font-size: 18px; }
+.reiterleiste { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); margin: 6px 0 4px; }
+.reiter {
+  background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-2); cursor: pointer;
+  font: inherit; padding: 6px 10px;
+}
+.reiter[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.reiter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#wirtschaftInhalt .stackbox { margin: 18px 0 6px; }
+#wirtschaftInhalt .sub { margin: 2px 0 0; }
+#wirtschaftTabelleBtn { margin-top: 12px; }
+.balken { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+.balken .zeile { display: grid; grid-template-columns: 92px 1fr 52px; align-items: center; gap: 10px; }
+.balken .zeile span:first-child { color: var(--text-2); }
+.balken .zeile b { text-align: right; font-weight: 600; }

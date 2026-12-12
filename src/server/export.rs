@@ -203,6 +203,7 @@ pub fn export_files(sim: &Simulation) -> Vec<(&'static str, String)> {
             "jahreszeit": st["wetter"]["jahreszeit"],
         },
         "leistung": st["leistung"],
+        "wirtschaft": st["wirtschaft"],
     });
     let historie = json!({
         "stadt": sim.cfg.stadt_name,
@@ -321,6 +322,9 @@ mod tests {
             assert_eq!(aktuell["einwohner"], s.residents.len());
             assert_eq!(aktuell["wetter"]["quelle"], "zufall");
             assert!(aktuell["gebaeude"]["fabriken"].as_u64().unwrap() >= 3);
+            assert_eq!(aktuell["wirtschaft"]["system"], "kommunismus");
+            assert!(aktuell["wirtschaft"]["bip"].is_number());
+            assert!(aktuell["wirtschaft"]["kasse"].is_number());
             assert!(
                 files[0].1.contains("\n \"stadt\""),
                 "Einrückung mit einem Leerzeichen"

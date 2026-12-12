@@ -233,13 +233,46 @@ kann beides dorthin legen:
 - Wirkungen addieren sich: mehr oder weniger Fabrikstellen, weniger Emission, größere
   Hochhäuser, Glück, Schichtlänge, Stau, Bahntempo, Einwohner je Bauer, Lager,
   Kraftwerksleistung, Stromverbrauch, Müll, Dürre und mehr. Was erst mit späteren
-  Bausteinen wirkt (Wirtschaft, Katastrophen, Gesetze), steht im Fenster als Hinweis.
+  Bausteinen wirkt (Katastrophen, Gesetze, Gewerbe), steht im Fenster als Hinweis.
 - Freigeschaltete Gebäude baut die Stadt einmal: Krankenhaus, Klärwerk,
   Recyclingzentrum, Luftreinigungsturm, Gericht, Feuerwache, Reservekraftwerk, Theater,
   Museum, Stadion (große Gebäude auf 2 oder 4 Grundstücken).
 - `GET /api/forschung` liefert den Baum mit Stand je Stufe, `POST /api/forschung/wahl`
   mit `{"id":"T1"}` wählt die nächste Forschung (mit `FORSCHUNG_SCHLUESSEL` zusätzlich
   `"schluessel"`).
+
+**Wirtschaft (Taler)**
+- Jede Stadt hat ein Wirtschaftssystem, fest ab der Gründung (`WIRTSCHAFT`):
+  **Kapitalismus** (Standard), **Planwirtschaft**, **Kommunismus** oder **Grundeinkommen
+  mit Bedarfsbau**. Die Stadtkasse beginnt mit 50.000 Taler.
+- Einmal am Tag wird abgerechnet: Betriebe erzeugen Werte (150 Taler je Arbeitstag mal
+  Branche und Leistung) und Waren (2,4 Einheiten je Arbeitstag, Bedarf 1 je Erwachsenem,
+  0,6 je Kind). Dann fließen Löhne, Renten, Mieten (Einfamilienhaus 24, Mehrfamilienhaus 20,
+  Hochhaus 16 Taler je Haushalt und Tag), Gewinne, Steuern und Abgaben. Die Stadt zahlt
+  den öffentlichen Dienst, Infrastruktur (5 Taler je Einwohner), Unterhalt (0,2 % der
+  Baukosten am Tag) und ihren Anteil an Neubauten. Gebäude altern um 1 % am Tag und
+  werden bei 20 % am selben Ort ersetzt (60 % der Baukosten).
+- **Kapitalismus:** Löhne nach Bildung, Karriere und Begabung, Gewinne an Eigentümer
+  (Ehrgeiz ab 80), 15 % Gewinnsteuer und 17 % Einkommensteuer. Konjunktur im 60-Tage-Takt;
+  neue Fabriken nur im Aufschwung und erst ab 5 % Arbeitslosen. Etwas mehr Forschung und
+  Emission.
+- **Planwirtschaft:** alle 7 Tage ein Plan (Soll = geschätzter Bedarf, umso genauer, je
+  besser das Rathaus besetzt ist); produziert wird höchstens das Soll. Feste Lohnstufen
+  mit Norm- und Planprämie, Arbeitsplatzgarantie (Stellen für die Berufsanfänger der
+  Planperiode entstehen im Voraus), feste Preise.
+- **Kommunismus:** kein Lohn und keine Miete; 84 % der Wertschöpfung werden nach Bedarf
+  zugeteilt (Kinder die Hälfte, Rentner 80 %). Fleißige sind etwas unzufriedener.
+- **Grundeinkommen mit Bedarfsbau:** jede Person bekommt Grundeinkommen (Kinder die
+  Hälfte); die Höhe (20–60 Taler, Start 40) folgt dem Haushalt. Wer kaum Lust auf Arbeit
+  hat, arbeitet freiwillig nicht. Private Betriebe führen 45 % ihrer Wertschöpfung ab;
+  neue Fabriken nur, wenn Waren fehlen und die vorhandenen besetzt sind.
+- Die Kachel **„Wirtschaft“** öffnet die Wirtschaftsansicht mit den Leitwerten
+  (Stadtprodukt, Arbeitslose, Gini, Staatshaushalt und dem Leitwert des Systems) und
+  12 Kennzahlen in sechs Reitern: Leistung (Stadtprodukt, Produktion je Branche,
+  Versorgungsgrad), Arbeit (Arbeitslosenquote, offene Stellen), Einkommen
+  (Durchschnitt, Gini, Fünftel, Inflation), Staat (Kasse, Saldo, Abgabenquote), Bauen
+  (Neubau, Ersatz, Leerstand) und Wohlbefinden. Jede Ansicht gibt es auch als Tabelle.
+  Im Infofenster stehen das Einkommen einer Person und der Zustand eines Gebäudes.
 
 **Verkehr**
 - Wer höchstens 4 Häuserblocks von der Arbeit entfernt wohnt, geht zu Fuß.
@@ -271,7 +304,7 @@ Alle Angaben laufen in echter Zeit: „pro Stunde“, „Tage“ und „Jahr“ 
 und Tage. Nur der Tag-Nacht-Wechsel ist schneller (alle 3 Stunden), damit man ihn erlebt;
 die Einwohner richten ihren Tagesablauf (Arbeit, Schule, Feierabend, Park, Schlafen) danach.
 Mit den Standardwerten wächst eine Stadt mit 500 Startbürgern in drei Jahren (240 Tagen)
-auf etwa 1.500 Einwohner; Mangel und Unzufriedenheit senken den Kinderwunsch, die Stadt
+auf etwa 1.100 bis 1.700 Einwohner (je nach Wirtschaftssystem); Mangel und Unzufriedenheit senken den Kinderwunsch, die Stadt
 kann auch schrumpfen und aussterben. Mit `ZEITRAFFER` läuft alles gleichmäßig schneller.
 
 **Test-Tempo (nur zum Testen):** Unten rechts, links neben „Übersicht“, stellt der Schalter
@@ -318,6 +351,7 @@ mehrere Städte über die Einrichtungsseite laufen.
 | `JAHR_TAGE` | `80` | Länge eines Jahres (4 Jahreszeiten zu je 20 Tagen) |
 | `HISTORIE_TAGE` | `300` | Länge des gespeicherten Verlaufs |
 | `ZEITRAFFER` | `1` | beschleunigt die gesamte Simulation (z. B. `60` zum Ausprobieren) |
+| `WIRTSCHAFT` | `kapitalismus` | Wirtschaftssystem: `kapitalismus`, `planwirtschaft`, `kommunismus`, `grundeinkommen` (gilt ab der Gründung; ein Spielstand behält sein System) |
 | `TEST_TEMPO` | `an` | Schalter x1 bis x100.000 in der Ansicht (nur zum Testen, `aus` blendet ihn aus) |
 | `ZU_FUSS_BLOECKE` | `4` | bis zu dieser Entfernung wird zu Fuß gegangen |
 | `TRAM_SCHWELLE` | `30` | Autopendler je Tag zwischen zwei Vierteln, ab denen eine Straßenbahn gebaut wird |
@@ -362,8 +396,8 @@ ab und pusht sie in ein Ergebnis-Repository – die Webseite dafür entsteht sep
 
 | Datei | Inhalt |
 |---|---|
-| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Lebensphasen, Einwohnerleben (Geburten, Paare, Freunde), Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung |
-| `stadt_historie.json` | ein Eintrag je Tag (bis zu 300): `tag`, `datum`, `jahr`, `einwohner`, `zufriedenheit`, `luft`, `emission_t`, `arbeitslose`, `zuzuege`, `tode`, `geburten`, `auswanderer`, `paare`, `ehen`, `phasen`, `freunde`, `haeuser`, `mehrfamilienhaeuser`, `hochhaeuser`, `fabriken`, `bebauung`, `tramlinien`, `fuss`, `auto`, `bahn` |
+| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Lebensphasen, Einwohnerleben (Geburten, Paare, Freunde), Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung, Wirtschaft (System und Kennzahlen des letzten Tages) |
+| `stadt_historie.json` | ein Eintrag je Tag (bis zu 300): `tag`, `datum`, `jahr`, `einwohner`, `zufriedenheit`, `luft`, `emission_t`, `arbeitslose`, `zuzuege`, `tode`, `geburten`, `auswanderer`, `paare`, `ehen`, `phasen`, `freunde`, `haeuser`, `mehrfamilienhaeuser`, `hochhaeuser`, `fabriken`, `bebauung`, `tramlinien`, `fuss`, `auto`, `bahn`, `wirtschaft` (Kennzahlen des Tages) |
 | `stadt_ereignisse.json` | die letzten Ereignisse (Umbauten, neue Straßenbahnen mit Abrissen/Umzügen) |
 | `stadt_karte.svg` | Grundriss der Stadt von oben (Straßen, Gebäude nach Art, Gleise, Haltestellen) |
 | `stadt_endauswertung.json` | Endauswertung (vor dem Aussterben Zwischenstand): Eckdaten, Rekorde, Wendepunkt, Technologie, Verlauf |
@@ -422,6 +456,7 @@ src/sim/tech.rs              Technologiebaum: 83 Stufen, Querverknüpfungen, Kos
 src/sim/research.rs          Forschungszentrum, Forschungspunkte, Auswahl, freigeschaltete Gebäude
 src/sim/life.rs              Einwohnerleben: Eigenschaften, Lebensphasen, Haushalte, Schule, Ehe, Geburt, Adoption, Auswanderung, Endauswertung
 src/sim/social.rs            Beziehungen: Nähe, Treffen, Freundschaften, Partnerwahl
+src/sim/economy.rs           Wirtschaft: Taler, vier Systeme, Löhne, Mieten, Steuern, Plan, 12 Kennzahlen
 src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
 src/sim/tempo.rs             Test-Tempo x1 bis x100.000 (nur zum Testen)
 src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser

@@ -74,6 +74,12 @@
       <span id="forschungSub" class="sub"></span>
     </button>
 
+    <button id="wirtschaftBtn" class="gruppe wirtschaft" aria-expanded="false" aria-controls="wirtschaftPanel" title="Wirtschaftsansicht öffnen">
+      <span class="label">Wirtschaft · <span id="wirtschaftSystem">–</span></span>
+      <span id="wirtschaftWert" class="wert">–</span>
+      <span id="wirtschaftSub" class="sub"></span>
+    </button>
+
     <div class="gruppe gesellschaft" aria-label="Gesellschaft">
       <div class="kachel">
         <span class="label">Lebensphasen</span>
@@ -133,6 +139,17 @@
     <div id="forschungDetail" class="detail" aria-live="polite"></div>
   </section>
 
+  <section id="wirtschaftPanel" class="panel" hidden aria-labelledby="wirtschaftTitel">
+    <div class="panelkopf">
+      <h2 id="wirtschaftTitel">Wirtschaft</h2>
+      <button id="wirtschaftClose" class="schliessen" aria-label="Schließen">✕</button>
+    </div>
+    <div id="wirtschaftLeitwerte" class="leitwerte"></div>
+    <div id="wirtschaftReiter" class="reiterleiste" role="tablist" aria-label="Kennzahlen"></div>
+    <div id="wirtschaftInhalt" role="tabpanel"></div>
+    <button id="wirtschaftTabelleBtn" class="knopf leise">Als Tabelle zeigen</button>
+  </section>
+
   <section id="endePanel" class="panel" hidden aria-labelledby="endeTitel">
     <div class="panelkopf">
       <h2 id="endeTitel">Endauswertung</h2>
@@ -171,6 +188,7 @@
         Rechte Maustaste / Shift + ziehen: drehen<br>
         Klick auf Haus, Fabrik, Person, Auto oder Bahn: Infos<br>
         Kachel „Forschung“ oder Klick aufs Forschungszentrum: Forschungsweg wählen<br>
+        Kachel „Wirtschaft“: Kennzahlen des Wirtschaftssystems mit Verlauf<br>
         Test-Tempo x1–x100.000: ganze Stadt schneller (nur zum Testen, gilt für alle; ab x10.000 ohne Figuren)<br>
         Tasten: Pfeile/WASD, Q/E drehen, +/− Zoom, Esc schließen
       </div>

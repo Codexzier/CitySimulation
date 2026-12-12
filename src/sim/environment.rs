@@ -52,7 +52,8 @@ impl Simulation {
         if b.key == super::supply::POWER_PLANT {
             f *= 1.0 + self.effect(Ziel::KraftwerkEmission);
         }
-        f.max(0.05)
+        // Wirtschaftssystem: Kapitalismus ohne Regulierung, Bedarfsbau sparsam
+        (f * self.system_emission_factor()).max(0.05)
     }
 
     pub(crate) fn environment(&mut self, dt_sim: f64) {

@@ -211,6 +211,7 @@ impl Simulation {
             "viertel": DISTRICTS[b.d].name,
             "adresse": b.adresse,
             "luft": round(self.aqi_at(Some(p.front))) as i64,
+            "zustand": self.economy.zustand.get(&b.id).copied().unwrap_or(100),
         });
         let avg = |list: &[&Resident]| -> Value {
             if list.is_empty() {
@@ -355,6 +356,8 @@ impl Simulation {
             "arbeitgeber": job.map(|j| format!("{} ({})", j.name.clone().unwrap_or_default(), DISTRICTS[j.d].name)),
             "wohnort": home.map(|h| format!("{}, {} ({})", LEVEL_NAME[h.level as usize], h.adresse, DISTRICTS[h.d].name)),
             "glueck": round(r.glueck) as i64,
+            "einkommen": round(f64::from(r.einkommen)) as i64,
+            "haushaltseinkommen": round(f64::from(r.haushalt)) as i64,
             "gedanke": self.emo_now(r),
             "taetigkeit": taetigkeit,
             "verkehrsmittel": verkehrsmittel,

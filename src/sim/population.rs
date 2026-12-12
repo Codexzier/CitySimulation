@@ -412,6 +412,7 @@ impl Simulation {
             self.world.plots[*p].building_id = Some(id);
         }
         self.buildings.insert(id, b);
+        self.note_new_building(id);
         self.world.version += 1;
         if self.world.update_roads() {
             let roads = self.world.road_string();
@@ -432,6 +433,7 @@ impl Simulation {
         let Some(b) = self.buildings.get_mut(&bid) else {
             return;
         };
+        let alt = std::mem::take(&mut b.key);
         b.level = level;
         b.key = key.to_string();
         b.variante = variante;
@@ -445,6 +447,7 @@ impl Simulation {
         if let Some(cb) = self.client_building(bid) {
             self.emit(Event::Building { b: cb });
         }
+        self.note_upgrade(bid, &alt);
         self.push_news(text);
     }
 }

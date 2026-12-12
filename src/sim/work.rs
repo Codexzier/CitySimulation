@@ -113,7 +113,8 @@ impl Simulation {
         if branche == "Logistik" {
             f += self.effect(Ziel::LogistikJobs);
         }
-        round(base * f.max(0.1)).max(2.0) as u32
+        // Kapitalismus: Konjunktur ±10 %
+        round(base * f.max(0.1) * self.job_factor()).max(2.0) as u32
     }
 
     /// Stellen aller Fabriken nach der Forschung neu setzen; wer keinen Platz mehr
@@ -142,6 +143,26 @@ impl Simulation {
         }
     }
 
+    /// Neue Fabrik im Industriegebiet mit den wenigsten Stellen (mit freiem Grundstück).
+    pub(crate) fn build_factory_for_jobs(&mut self) -> Option<u32> {
+        let d = self.factory_district()?;
+        self.build_factory(d)
+    }
+
+    /// Industriegebiet mit den wenigsten Stellen, das noch ein freies Grundstück hat.
+    pub(crate) fn factory_district(&mut self) -> Option<usize> {
+        let mut order: Vec<(usize, f64)> = IND_DISTRICTS
+            .iter()
+            .map(|x| (*x, self.district_jobs(*x) as f64 + self.rng.next()))
+            .collect();
+        order.sort_by(|a, b| a.1.total_cmp(&b.1));
+        order.iter().map(|x| x.0).find(|x| {
+            self.world.district_plots[*x]
+                .iter()
+                .any(|p| self.world.plots[*p].is_free())
+        })
+    }
+
     /// Sucht Arbeit in der Nähe; baut eine Fabrik, wenn keine Stelle frei ist.
     /// Solange Bauern fehlen, werden zuerst Stellen auf den Bauernhöfen besetzt;
     /// sonst nimmt niemand eine weitere Stelle auf einem Hof an.
@@ -150,7 +171,7 @@ impl Simulation {
         let Some(r) = self.residents.get(&rid) else {
             return false;
         };
-        if !self.phase(r).works() {
+        if !self.phase(r).works() || !self.wants_job(r) {
             return false;
         }
         let Some(home) = r.home.and_then(|h| self.buildings.get(&h)) else {
@@ -180,19 +201,11 @@ impl Simulation {
             cands = farms;
         }
         if cands.is_empty() {
-            let mut order: Vec<(usize, f64)> = IND_DISTRICTS
-                .iter()
-                .map(|x| (*x, self.district_jobs(*x) as f64 + self.rng.next()))
-                .collect();
-            order.sort_by(|a, b| a.1.total_cmp(&b.1));
-            let Some(d) = order.iter().map(|x| x.0).find(|x| {
-                self.world.district_plots[*x]
-                    .iter()
-                    .any(|p| self.world.plots[*p].is_free())
-            }) else {
+            // ob für Arbeitsuchende gebaut wird, entscheidet das Wirtschaftssystem
+            if !self.factory_for_jobs() {
                 return false;
-            };
-            let Some(nb) = self.build_factory(d) else {
+            }
+            let Some(nb) = self.build_factory_for_jobs() else {
                 return false;
             };
             cands.push((nb, 1.0));

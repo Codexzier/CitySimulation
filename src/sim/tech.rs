@@ -150,9 +150,7 @@ impl Ziel {
             SchulPlaetze | Absolventen | Berufe | Freundschaften | KuenstlicheBefruchtung => {
                 Some("Einwohnerleben (B5)")
             }
-            Homeoffice | Teilzeit | Kino | Kreativberufe | Rohstoffe | AutomationAerger => {
-                Some("Wirtschaft (B6)")
-            }
+            Kino | Kreativberufe => Some("einem späteren Ausbau (Gewerbe)"),
             Krankheit | Impfprogramm | Quarantaene | Entdeckung | Urteile | Vorwarnung
             | Rueckfall | Einsatz | SozialeMedien | Abstimmung => {
                 Some("Katastrophen, Gesetze, Politik (B7)")
@@ -699,6 +697,8 @@ mod tests {
         fn wired_targets_have_no_waiting_note() {
             assert_eq!(Ziel::FabrikJobs.wartet_auf(), None);
             assert_eq!(Ziel::ForschungTempo.wartet_auf(), None);
+            assert_eq!(Ziel::Teilzeit.wartet_auf(), None);
+            assert_eq!(Ziel::AutomationAerger.wartet_auf(), None);
         }
 
         #[test]
