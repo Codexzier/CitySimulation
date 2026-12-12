@@ -10,6 +10,7 @@
 //! `wirtschaft` (ab M4) hält System, Kasse, Preisniveau und Gebäudezustand,
 //! `katastrophen` (ab M5) die Stufen der vier Katastrophen.
 
+use super::crime::Crime;
 use super::disaster::Disasters;
 use super::economy::Economy;
 use super::life::Life;
@@ -78,6 +79,9 @@ pub struct SavedState {
     /// Katastrophen (ab M5)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub katastrophen: Option<Disasters>,
+    /// Kriminalität: Akten, offene Fälle, Sicherheit je Viertel (ab M5)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kriminalitaet: Option<Crime>,
 }
 
 fn matrix_ok(m: &[Vec<f64>]) -> bool {
@@ -130,6 +134,7 @@ impl Simulation {
             beziehungen: Some(self.social.to_saved()),
             wirtschaft: Some(self.economy.clone()),
             katastrophen: Some(self.disasters.clone()),
+            kriminalitaet: Some(self.crime.clone()),
         }
     }
 
@@ -206,6 +211,7 @@ impl Simulation {
             self.news.drain(0..cut);
         }
         self.disasters = s.katastrophen.unwrap_or_default();
+        self.crime = s.kriminalitaet.unwrap_or_default();
         self.world.version += 1;
         self.init_runtime();
         match s.wetter {
@@ -247,6 +253,25 @@ impl Simulation {
         let migrate = self.residents.values().any(|r| r.eig.is_none());
         if migrate {
             self.migrate_residents();
+        }
+        // Stände vor B7: Gesetzestreue und Gier nachtragen
+        let ids: Vec<u32> = self
+            .residents
+            .values()
+            .filter(|r| {
+                r.eig
+                    .is_some_and(|e| e.gesetzestreue == MORAL_UNSET || e.gier == MORAL_UNSET)
+            })
+            .map(|r| r.id)
+            .collect();
+        for rid in ids {
+            let (treue, gier) = self.random_moral();
+            self.set_resident(rid, |r| {
+                if let Some(e) = r.eig.as_mut() {
+                    e.gesetzestreue = treue;
+                    e.gier = gier;
+                }
+            });
         }
         self.life = s.leben.unwrap_or_else(|| Life {
             hoechstzahl: self.residents.len(),
@@ -510,6 +535,33 @@ mod tests {
             assert_eq!(t.news.len(), crate::sim::NEWS_MAX);
             assert_eq!(t.news.last().unwrap().text, "Eintrag 1199");
             assert_eq!(t.news.last().unwrap().person, Some(rid));
+        }
+
+        #[test]
+        fn crime_records_survive_and_old_residents_get_morals() {
+            use crate::sim::model::MORAL_UNSET;
+            let mut s = sim(28);
+            let rid = *s.residents.keys().next().unwrap();
+            s.crime.akten.entry(rid).or_default().vorstrafe_bis = 9.0e9;
+            s.crime.held = Some(rid);
+            let mut saved = s.serialize();
+            // Stand vor B7: ohne Gesetzestreue und Gier
+            for r in &mut saved.residents {
+                if let Some(e) = r.eig.as_mut() {
+                    e.gesetzestreue = MORAL_UNSET;
+                    e.gier = MORAL_UNSET;
+                }
+            }
+            let json = serde_json::to_string(&saved).unwrap();
+            let back: super::super::SavedState = serde_json::from_str(&json).unwrap();
+            let mut t = quiet_sim(cfg(28));
+            t.init(Some(back));
+            assert!(t.has_record(rid));
+            assert_eq!(t.crime.held, Some(rid));
+            assert!(t.residents.values().all(|r| {
+                let e = r.eig.unwrap();
+                (30..=100).contains(&e.gesetzestreue) && e.gier <= 90
+            }));
         }
 
         #[test]

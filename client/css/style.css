@@ -423,3 +423,9 @@ ul.personen { list-style: none; padding: 0; margin: 0; }
   .ereignis { grid-template-columns: 1fr; }
   .ereignis .links { grid-column: 1; }
 }
+.zweispaltig { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; }
+.zweispaltig .balken .zeile { grid-template-columns: 150px 1fr 40px; }
+.held { background: var(--surface-2); border-left: 3px solid var(--warning); padding: 6px 10px; border-radius: 4px; margin: 8px 0; }
+@media (max-width: 700px) {
+  .zweispaltig { grid-template-columns: 1fr; }
+}

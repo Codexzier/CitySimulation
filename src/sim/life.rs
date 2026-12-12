@@ -27,6 +27,10 @@ pub const UNI_AB: usize = 30;
 pub const GEBURT_CHANCE: f64 = 0.25;
 /// Anteil eigener Prägung je Eigenschaft bei der Vererbung
 pub const PRAEGUNG: f64 = 0.25;
+/// Gesetzestreue liegt zwischen diesem Wert und 100
+pub const TREUE_MIN: f64 = 30.0;
+/// Gier liegt zwischen 0 und diesem Wert
+pub const GIER_MAX: f64 = 90.0;
 pub const GEBURT_ABSTAND_TAGE: f64 = 2.0;
 pub const EHE_NACH_TAGEN: f64 = 3.0;
 /// Paare ziehen nach einem Tag zusammen (Nähe ab 60)
@@ -95,6 +99,8 @@ impl Simulation {
         } else {
             KEIN_INTERESSE
         };
+        let gleich = self.rng.chance(0.07);
+        let (gesetzestreue, gier) = self.random_moral();
         Traits {
             sozial: clamp_u8(t[0]),
             beschaeftigung: clamp_u8(t[1]),
@@ -103,8 +109,18 @@ impl Simulation {
             ehrgeiz: clamp_u8(t[4]),
             familie: clamp_u8(t[5]),
             interessen: [i1, if i2 == i1 { KEIN_INTERESSE } else { i2 }],
-            gleich: self.rng.chance(0.07),
+            gleich,
+            gesetzestreue,
+            gier,
         }
+    }
+
+    /// Gesetzestreue 30–100 und Gier 0–90 (Annahme B7: die meisten halten sich an
+    /// Regeln, wenige sind sehr gierig).
+    pub(crate) fn random_moral(&mut self) -> (u8, u8) {
+        let treue = clamp_u8(TREUE_MIN + self.rng.next() * (100.0 - TREUE_MIN));
+        let gier = clamp_u8(self.rng.next() * GIER_MAX);
+        (treue, gier)
     }
 
     /// Vererbung: Mittel der Eltern ± 10; je ein Interesse von einem Elternteil.
@@ -118,6 +134,17 @@ impl Simulation {
                 clamp_u8((f64::from(x) + f64::from(y)) / 2.0 + self.rng.range(-10.0, 10.0))
             }
         };
+        let moral = |x: u8, y: u8| {
+            if x == MORAL_UNSET || y == MORAL_UNSET {
+                MORAL_UNSET
+            } else {
+                x.midpoint(y)
+            }
+        };
+        let (treue_neu, gier_neu) = (
+            moral(a.gesetzestreue, b.gesetzestreue),
+            moral(a.gier, b.gier),
+        );
         let t = Traits {
             sozial: mix(a.sozial, b.sozial),
             beschaeftigung: mix(a.beschaeftigung, b.beschaeftigung),
@@ -127,6 +154,23 @@ impl Simulation {
             familie: mix(a.familie, b.familie),
             interessen: [a.interessen[0], b.interessen[0]],
             gleich: self.rng.chance(0.07),
+            gesetzestreue: MORAL_UNSET,
+            gier: MORAL_UNSET,
+        };
+        // Gesetzestreue und Gier: Mittel der Eltern ± 10, zu 25 % eigene Prägung
+        let (eigen_treue, eigen_gier) = self.random_moral();
+        let t = Traits {
+            gesetzestreue: if treue_neu == MORAL_UNSET || self.rng.chance(PRAEGUNG) {
+                eigen_treue
+            } else {
+                clamp_u8(f64::from(treue_neu) + self.rng.range(-10.0, 10.0)).max(TREUE_MIN as u8)
+            },
+            gier: if gier_neu == MORAL_UNSET || self.rng.chance(PRAEGUNG) {
+                eigen_gier
+            } else {
+                clamp_u8(f64::from(gier_neu) + self.rng.range(-10.0, 10.0))
+            },
+            ..t
         };
         if t.interessen[0] == t.interessen[1] {
             Traits {
@@ -148,6 +192,8 @@ impl Simulation {
             familie: 50,
             interessen: [0, KEIN_INTERESSE],
             gleich: false,
+            gesetzestreue: 70,
+            gier: 40,
         })
     }
 
@@ -1568,7 +1614,8 @@ mod tests {
                     s.births();
                 }
                 let n = s.residents[&a].kinder.len();
-                assert!(n <= 4, "{n} Kinder");
+                // Kinderwunsch höchstens 5 (glückliche Paare eins mehr)
+                assert!(n <= 5, "{n} Kinder");
                 assert_eq!(s.residents[&b].kinder.len(), n);
                 total += n;
             }

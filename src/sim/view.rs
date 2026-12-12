@@ -350,6 +350,7 @@ impl Simulation {
             "eigenschaften": r.eig.map(|t| json!({
                 "geselligkeit": t.sozial, "begabung": t.begabung, "fitness": t.fitness,
                 "ehrgeiz": t.ehrgeiz, "familienwunsch": t.familie,
+                "gesetzestreue": t.gesetzestreue.min(100), "gier": t.gier.min(100),
                 "interessen": t.interessen.iter().filter(|i| **i != KEIN_INTERESSE).map(|i| INTERESSEN[*i as usize % INTERESSEN.len()]).collect::<Vec<_>>(),
             })),
             "beruf": self.beruf_text(r),
@@ -364,6 +365,19 @@ impl Simulation {
             "pendelzeit": if r.pendel != 0.0 { json!(round(r.pendel) as i64) } else { Value::Null },
             "partner": partner.map(|p| format!("{} {}", p.vn, p.nn)),
             "schicht": if r.schicht == Schicht::Nacht { "Nachtschicht" } else { "Tagschicht" },
+            "krank": self.is_sick(r),
+            "akte": self.crime.akte(r.id).map(|a| {
+                let now = self.sim_ms;
+                let tag = |t: f64| self.cal.day_index(t) + 1;
+                json!({
+                    "haftBis": (a.haft_bis > now).then(|| tag(a.haft_bis)),
+                    "dienstBis": (a.dienst_bis > now).then(|| tag(a.dienst_bis)),
+                    "vorstrafeBis": (a.vorstrafe_bis > now).then(|| tag(a.vorstrafe_bis)),
+                    "opfer": a.opfer_bis > now,
+                    "strafen": a.strafen,
+                })
+            }),
+            "superheld": self.crime.held == Some(r.id),
         }))
     }
 }

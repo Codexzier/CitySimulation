@@ -208,7 +208,7 @@ function onInit(init) {
   ui.setInit(init);
   research.updateSummary(init.stats.forschung);
   economy.update(init.stats.wirtschaft);
-  situation.update(init.stats.katastrophen);
+  situation.update(init.stats.katastrophen, init.stats.kriminalitaet);
   if (init.stats.leben?.ausgestorben) ending.load();
   if (research.open) research.load();
   env.air = init.stats.luft.index;
@@ -265,7 +265,7 @@ function connect() {
     ui.updateStats(msg.stats);
     research.updateSummary(msg.stats.forschung);
     economy.update(msg.stats.wirtschaft);
-    situation.update(msg.stats.katastrophen);
+    situation.update(msg.stats.katastrophen, msg.stats.kriminalitaet);
     env.air = msg.stats.luft.index;
   });
   es.addEventListener('w', (e) => {

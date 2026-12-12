@@ -306,6 +306,36 @@ kann beides dorthin legen:
   drohender Pandemie ein Impfprogramm, mit Bakteriologie kommt das stärkste Viertel in
   Quarantäne.
 
+**Gesetze und Kriminalität**
+- Jeder Einwohner hat **Gesetzestreue** (30–100) und **Gier** (0–90), vererbt wie die
+  anderen Eigenschaften, dazu laufend **Not** aus Hunger, Geldmangel, Arbeitslosigkeit
+  und fehlender Wohnung. Wer mehr Not oder Gier hat als Gesetzestreue plus Angst vor
+  Entdeckung (Polizei bis 20, Strafe 3–20), begeht mit einer Tageschance von 3–25 % eine
+  Tat: Diebstahl, Einbruch, Steuerflucht (nur Kapitalismus und Grundeinkommen),
+  Schwarzmarkt (häufiger in Plan- und Kommunismus), Schwarzarbeit, illegale
+  Müllentsorgung oder Vandalismus (aus Frust, auch Schüler).
+- **Entdeckung:** 10 % + Polizei bis 50 % + Zeugen bis 20 % + Forschung (Streifendienst,
+  Kriminaltechnik, Vorhersagende Analyse) − Geschick von Wiederholungstätern. Offene Fälle
+  klärt die Polizei noch bis zu 7 Tage auf, mit sinkender Chance. Taten mit Opfer werden
+  angezeigt; alle anderen bleiben ohne Entdeckung in der **Dunkelziffer**.
+- **Folgen:** Ohne Gericht nur Ermahnung. Mit Gerichtswesen Geldstrafe (an die
+  Stadtkasse), Sozialdienst (1–2 Tage) oder Haft (2–5 Tage im Gefängnis, das die Stadt
+  beim ersten Urteil baut). Eine Vorstrafe lässt 20 Tage lang 40 % der Bewerbungen
+  scheitern. Unentdeckte Taten senken die Gesetzestreue, Strafen heben sie;
+  Resozialisierung senkt den Rückfall. Opfer sind 2 Tage unglücklicher, unsichere
+  Viertel haben niedrigere Mieten und verlieren Einwohner.
+- Die Stadt baut je 1.500 Einwohner eine **Polizeiwache** (Pflichtaufgabe, 12 Stellen).
+- **Superheld:** Wird ein Einwohner mit Gesetzestreue 100 Opfer, wird er zum Helden und
+  verhindert die Hälfte der Taten in seinem Viertel; jede Tat steht im Ereignislog.
+- **Protest und Streik:** bei Hungersnot, vielen Taten (über 15 je 1000 Einwohner in 5
+  Tagen) oder großer Unzufriedenheit demonstrieren die Einwohner am Rathaus (höchstens
+  alle 3 Tage). Nach zwei Protesten in 10 Tagen streiken unzufriedene Fabrikarbeiter
+  eines Industrieviertels einen Tag.
+- Der Reiter **Kriminalität** in der Stadtlage zeigt bekannte Taten je 1000 Einwohner,
+  Aufklärungsquote, Urteile, Dunkelziffer, laufende Strafen, Proteste, Taten nach Art,
+  Sicherheit je Viertel und den Verlauf. Im Infofenster stehen Gesetzestreue, Gier,
+  Haft, Sozialdienst und Vorstrafe.
+
 **Verkehr**
 - Wer höchstens 4 Häuserblocks von der Arbeit entfernt wohnt, geht zu Fuß.
 - Sonst Auto oder Bahn – je nachdem, was schneller ist und wie umweltbewusst die Person ist.
@@ -428,8 +458,8 @@ ab und pusht sie in ein Ergebnis-Repository – die Webseite dafür entsteht sep
 
 | Datei | Inhalt |
 |---|---|
-| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Lebensphasen, Einwohnerleben (Geburten, Paare, Freunde), Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung, Wirtschaft (System und Kennzahlen des letzten Tages), Katastrophen (Stufe und Messwert je Art, Kranke) |
-| `stadt_historie.json` | ein Eintrag je Tag (bis zu 300): `tag`, `datum`, `jahr`, `einwohner`, `zufriedenheit`, `luft`, `emission_t`, `arbeitslose`, `zuzuege`, `tode`, `geburten`, `auswanderer`, `paare`, `ehen`, `phasen`, `freunde`, `haeuser`, `mehrfamilienhaeuser`, `hochhaeuser`, `fabriken`, `bebauung`, `tramlinien`, `fuss`, `auto`, `bahn`, `wirtschaft` (Kennzahlen des Tages), `kranke`, `katastrophen` (laufende) |
+| `stadt_aktuell.json` | aktueller Stand: Einwohner, bei der Arbeit/zuhause/unterwegs, Arbeitslose, Rentner, Zufriedenheit, Luftqualität, Emission, Lebensphasen, Einwohnerleben (Geburten, Paare, Freunde), Gebäude nach Art, Bebauung, Verkehrsmittel in %, Straßenbahnlinien, Wetter, Leistung, Wirtschaft (System und Kennzahlen des letzten Tages), Katastrophen (Stufe und Messwert je Art, Kranke), Kriminalität (bekannte Taten, Aufklärung, Sicherheit je Viertel) |
+| `stadt_historie.json` | ein Eintrag je Tag (bis zu 300): `tag`, `datum`, `jahr`, `einwohner`, `zufriedenheit`, `luft`, `emission_t`, `arbeitslose`, `zuzuege`, `tode`, `geburten`, `auswanderer`, `paare`, `ehen`, `phasen`, `freunde`, `haeuser`, `mehrfamilienhaeuser`, `hochhaeuser`, `fabriken`, `bebauung`, `tramlinien`, `fuss`, `auto`, `bahn`, `wirtschaft` (Kennzahlen des Tages), `kranke`, `katastrophen` (laufende), `taten` (bekannt), `aufgeklaert`, `verurteilt`, `proteste`, `streiks` |
 | `stadt_ereignisse.json` | die letzten 50 Ereignisse mit Kategorie (`kat`) und anklickbarer Person oder Gebäude |
 | `stadt_karte.svg` | Grundriss der Stadt von oben (Straßen, Gebäude nach Art, Gleise, Haltestellen) |
 | `stadt_endauswertung.json` | Endauswertung (vor dem Aussterben Zwischenstand): Eckdaten, Rekorde, Wendepunkt, Technologie, Verlauf |
@@ -490,6 +520,7 @@ src/sim/life.rs              Einwohnerleben: Eigenschaften, Lebensphasen, Hausha
 src/sim/social.rs            Beziehungen: Nähe, Treffen, Freundschaften, Partnerwahl
 src/sim/economy.rs           Wirtschaft: Taler, vier Systeme, Löhne, Mieten, Steuern, Plan, 12 Kennzahlen
 src/sim/disaster.rs          Katastrophen (Vorwarnung, Ausbruch, Abklingen), Krankheit, Gegenmaßnahmen
+src/sim/crime.rs             Gesetze und Kriminalität: Not, Gier, Taten, Entdeckung, Urteile, Superheld, Protest, Streik
 src/sim/weather.rs           Zufallswetter je Jahreszeit mit Trockenzeit
 src/sim/tempo.rs             Test-Tempo x1 bis x100.000 (nur zum Testen)
 src/sim/…                    Arbeit, Emotionen, Umwelt, Statistik, Ansicht für den Browser

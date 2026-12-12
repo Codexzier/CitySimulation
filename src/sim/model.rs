@@ -116,6 +116,19 @@ pub struct Traits {
     /// sucht eine Partnerin oder einen Partner des gleichen Geschlechts
     #[serde(default)]
     pub gleich: bool,
+    /// Gesetzestreue 0–100 (ab B7; ältere Stände bekommen beim Laden einen Wert)
+    #[serde(default = "moral_unset")]
+    pub gesetzestreue: u8,
+    /// Gier 0–100 (ab B7)
+    #[serde(default = "moral_unset")]
+    pub gier: u8,
+}
+
+/// Platzhalter für Gesetzestreue und Gier in Ständen vor B7
+pub const MORAL_UNSET: u8 = 255;
+
+fn moral_unset() -> u8 {
+    MORAL_UNSET
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -467,6 +480,17 @@ pub struct DaySample {
     /// laufende Katastrophen am Tagesende
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub katastrophen: Vec<crate::sim::disaster::Art>,
+    /// bekannte Taten (angezeigt oder entdeckt), aufgeklärt, Urteile (ab B7)
+    #[serde(default)]
+    pub taten: u32,
+    #[serde(default)]
+    pub aufgeklaert: u32,
+    #[serde(default)]
+    pub verurteilt: u32,
+    #[serde(default)]
+    pub proteste: u32,
+    #[serde(default)]
+    pub streiks: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

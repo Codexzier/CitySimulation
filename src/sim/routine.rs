@@ -28,8 +28,8 @@ impl Simulation {
         let t = at.unwrap_or(self.sim_ms).max(self.sim_ms);
         let h = self.cal.hod(t);
         let ci = self.cal.cycle_index(t);
-        // Kleine Kinder bleiben zu Hause
-        if self.phase(r) == Phase::Kind {
+        // Kleine Kinder bleiben zu Hause, Häftlinge auch (sie sitzen im Gefängnis)
+        if self.phase(r) == Phase::Kind || self.in_custody(rid) {
             let at = self.cal.next_hod(t, self.rng.range(8.6, 12.0));
             return self.schedule(rid, at, Action::Plan);
         }
@@ -104,8 +104,8 @@ impl Simulation {
     /// Wohin jemand täglich geht: Schule oder Universität, sonst die Arbeitsstelle
     /// (nicht im Homeoffice, nicht in Rente).
     pub fn workplace(&self, r: &Resident) -> Option<u32> {
-        // Kranke bleiben zu Hause
-        if self.is_sick(r) {
+        // Kranke bleiben zu Hause, Häftlinge und Sozialdienst fehlen bei der Arbeit
+        if self.is_sick(r) || self.in_custody(r.id) || self.in_service(r.id) {
             return None;
         }
         match self.phase(r) {

@@ -174,6 +174,10 @@ impl Simulation {
         if !self.phase(r).works() || !self.wants_job(r) {
             return false;
         }
+        // Vorstrafe: Bewerbungen scheitern öfter
+        if self.has_record(rid) && self.rng.chance(super::crime::VORSTRAFE_ABLEHNUNG) {
+            return false;
+        }
         let Some(home) = r.home.and_then(|h| self.buildings.get(&h)) else {
             return false;
         };

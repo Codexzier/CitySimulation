@@ -819,7 +819,9 @@ impl Simulation {
                 .filter_map(|id| self.residents.get(id))
                 .map(|r| self.arbeitsleistung(r))
                 .sum::<f64>()
-                * if b.kind == BuildingKind::Industrie {
+                * if self.on_strike(b) {
+                    0.0
+                } else if b.kind == BuildingKind::Industrie {
                     strom
                 } else {
                     1.0
@@ -999,6 +1001,7 @@ impl Simulation {
             mieten += stufe
                 * p
                 * self.rent_disaster_factor()
+                * self.safety_rent_factor(home.d)
                 * match sys {
                     System::Kapitalismus => 0.8 + 0.4 * belegung,
                     System::Planwirtschaft => 0.7,

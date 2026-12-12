@@ -103,6 +103,8 @@ impl Simulation {
         h += self.economy_happiness(r);
         // Katastrophen und eigene Krankheit
         h += self.disaster_happiness(r);
+        // Opfer, Haft, Sozialdienst
+        h += self.crime_happiness(r);
         if r.w {
             h += fx(Ziel::GlueckFrauen);
         }
@@ -236,6 +238,8 @@ impl Simulation {
         self.research_day();
         self.economy_day();
         self.disaster_day();
+        self.crime_day();
+        let krimi = self.crime.tage.last().cloned().unwrap_or_default();
         let kranke = self.residents.values().filter(|r| self.is_sick(r)).count();
         let katastrophen: Vec<_> = super::disaster::ARTEN
             .into_iter()
@@ -275,6 +279,11 @@ impl Simulation {
             freunde: st.leben.freunde_avg,
             kranke,
             katastrophen,
+            taten: krimi.bekannt,
+            aufgeklaert: krimi.aufgeklaert,
+            verurteilt: krimi.verurteilt,
+            proteste: krimi.proteste,
+            streiks: krimi.streiks,
         };
         self.history.tage.push(day.clone());
         while self.history.tage.len() > self.cfg.historie_tage {

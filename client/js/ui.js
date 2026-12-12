@@ -360,8 +360,17 @@ export class UI {
       const e = info.eigenschaften;
       if (e) {
         html += row('Interessen', e.interessen.map(escapeHtml).join(', '));
-        html += row('Eigenschaften', `Geselligkeit ${fmt(e.geselligkeit)} · Begabung ${fmt(e.begabung)} · Fitness ${fmt(e.fitness)} · Ehrgeiz ${fmt(e.ehrgeiz)} · Familienwunsch ${fmt(e.familienwunsch)}`);
+        html += row('Eigenschaften', `Geselligkeit ${fmt(e.geselligkeit)} · Begabung ${fmt(e.begabung)} · Fitness ${fmt(e.fitness)} · Ehrgeiz ${fmt(e.ehrgeiz)} · Familienwunsch ${fmt(e.familienwunsch)}${e.gesetzestreue !== undefined ? ` · Gesetzestreue ${fmt(e.gesetzestreue)} · Gier ${fmt(e.gier)}` : ''}`);
       }
+      const a = info.akte;
+      const akte = [];
+      if (info.superheld) akte.push('Superheld');
+      if (info.krank) akte.push('krank');
+      if (a?.haftBis) akte.push(`in Haft bis Tag ${fmt(a.haftBis)}`);
+      if (a?.dienstBis) akte.push(`Sozialdienst bis Tag ${fmt(a.dienstBis)}`);
+      if (a?.vorstrafeBis) akte.push(`vorbestraft bis Tag ${fmt(a.vorstrafeBis)}`);
+      if (a?.opfer) akte.push('Opfer einer Straftat');
+      html += row('Besonderes', akte.length ? akte.join(' · ') : null);
       html += '</dl>';
       html += '<button id="followBtn" class="knopf">Folgen</button>';
     } else if (info.typ === 'gebaeude') {

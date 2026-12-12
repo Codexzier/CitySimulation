@@ -1,6 +1,7 @@
 // Stadtlage: Kachel in der Kopfleiste und Fenster mit Ereignislog (filterbar nach
-// Kategorie) und Katastrophen (Stufe, Messwert, Gegenmaßnahme, Gesundheit).
-// Ereignisse kommen aus /api/ereignisse, alles andere aus stats.katastrophen.
+// Kategorie), Katastrophen (Stufe, Messwert, Gegenmaßnahme, Gesundheit) und
+// Kriminalität (bekannte Taten, Aufklärung, Dunkelziffer, Sicherheit je Viertel).
+// Ereignisse kommen aus /api/ereignisse, alles andere aus stats.
 import { fmt, fmt1, escapeHtml } from './util.js';
 import { lineChart } from './charts.js';
 
@@ -9,6 +10,7 @@ const $ = (id) => document.getElementById(id);
 const REITER = [
   ['ereignisse', 'Ereignisse'],
   ['katastrophen', 'Katastrophen'],
+  ['kriminalitaet', 'Kriminalität'],
 ];
 
 const STUFE = {
@@ -89,10 +91,11 @@ export class SituationPanel {
     }
   }
 
-  // stats.katastrophen
-  update(k) {
+  // stats.katastrophen und stats.kriminalitaet
+  update(k, krimi) {
     if (!k) return;
     this.k = k;
+    this.krimi = krimi || this.krimi;
     const laufend = k.lagen.filter((l) => l.stufe === 'ausbruch' || l.stufe === 'abklingen');
     const warn = k.lagen.filter((l) => l.stufe === 'vorwarnung');
     const wert = $('lageWert');
@@ -124,6 +127,7 @@ export class SituationPanel {
     for (const b of $('lageReiter').querySelectorAll('button')) b.setAttribute('aria-selected', String(b.dataset.tab === this.tab));
     const el = $('lageInhalt');
     if (this.tab === 'ereignisse') this.renderLog(el);
+    else if (this.tab === 'kriminalitaet') this.renderCrime(el);
     else this.renderDisasters(el);
   }
 
@@ -138,12 +142,52 @@ export class SituationPanel {
       .join('');
     const rows = log.ereignisse.map((e) => {
       const links = [
-        e.person !== undefined ? `<button type="button" class="link" data-person="${e.person}">${escapeHtml(e.personName || 'Person')}</button>` : '',
+        e.personName ? `<button type="button" class="link" data-person="${e.person}">${escapeHtml(e.personName)}</button>` : '',
         e.gebaeude !== undefined ? `<button type="button" class="link" data-gebaeude="${e.gebaeude}">Gebäude zeigen</button>` : '',
       ].join('');
       return `<li class="ereignis kat-${e.kat}"><span class="wann">Tag ${e.tag} · ${escapeHtml(e.jahreszeit)} · ${e.uhr}</span><span class="text">${escapeHtml(e.text)}</span>${links ? `<span class="links">${links}</span>` : ''}</li>`;
     }).join('');
     el.innerHTML = `<div class="filterleiste" role="group" aria-label="Kategorie">${chips}</div>${rows ? `<ol class="ereignisliste">${rows}</ol>` : '<p class="leer">Noch keine Ereignisse in dieser Kategorie.</p>'}`;
+  }
+
+  renderCrime(el) {
+    const c = this.krimi;
+    if (!c) {
+      el.innerHTML = '<p class="leer">Noch keine Daten.</p>';
+      return;
+    }
+    const arten = c.je_art.filter((a) => a[0] !== 'bestechung' || a[2] > 0);
+    const max = Math.max(1, ...arten.map((a) => a[2]));
+    const sicher = c.sicherheit.map(([name, v]) => `<div class="zeile"><span>${escapeHtml(name)}</span><div class="meter"><span style="width:${Math.max(0, Math.min(100, v))}%"></span></div><b>${fmt(v)}</b></div>`).join('');
+    const zeilen = arten.map(([, name, n]) => `<div class="zeile"><span>${escapeHtml(name)}</span><div class="meter"><span style="width:${(n / max) * 100}%"></span></div><b>${fmt(n)}</b></div>`).join('');
+    el.innerHTML = `<div class="leitwerte">
+        <div class="leitwert"><span class="label">Bekannte Taten (20 Tage)</span><span class="wert">${fmt(c.bekannt)}</span><span class="sub">${fmt1(c.je_1000)} je 1000 Einwohner</span></div>
+        <div class="leitwert"><span class="label">Aufklärungsquote</span><span class="wert">${fmt(c.aufklaerungsquote)} %</span><span class="sub">${fmt(c.aufgeklaert)} aufgeklärt · ${fmt(c.verurteilt)} Urteile</span></div>
+        <div class="leitwert"><span class="label">Dunkelziffer</span><span class="wert">${fmt(c.dunkelziffer)}</span><span class="sub">nie angezeigt, nur hier sichtbar</span></div>
+        <div class="leitwert"><span class="label">Polizei</span><span class="wert">${fmt(c.polizei)} %</span><span class="sub">${c.gericht ? 'Gericht urteilt' : 'ohne Gericht: nur Ermahnung'}</span></div>
+        <div class="leitwert"><span class="label">Strafen laufen</span><span class="wert">${fmt(c.haeftlinge + c.sozialdienst)}</span><span class="sub">${fmt(c.haeftlinge)} Haft · ${fmt(c.sozialdienst)} Sozialdienst · ${fmt(c.vorbestraft)} vorbestraft</span></div>
+        <div class="leitwert"><span class="label">Unruhe (20 Tage)</span><span class="wert">${fmt(c.proteste)}</span><span class="sub">Proteste · ${fmt(c.streiks)} Streiks${c.streik ? ` · Streik in ${escapeHtml(c.streik)}` : ''}</span></div>
+      </div>
+      ${c.held ? `<p class="held">Superheld: <b>${escapeHtml(c.held)}</b> verhindert Taten in seinem Viertel.</p>` : ''}
+      <div class="zweispaltig">
+        <div><h3>Bekannte Taten nach Art (20 Tage)</h3><div class="balken">${zeilen}</div></div>
+        <div><h3>Sicherheit je Viertel</h3><div class="balken">${sicher}</div></div>
+      </div>
+      <figure class="lagechart"><figcaption>Bekannte Taten und Urteile je Tag</figcaption><div id="chartTaten"></div><div class="legende"><span><i style="background:var(--series-1)"></i>bekannt</span><span><i style="background:var(--series-2)"></i>Urteile</span></div></figure>`;
+    const tage = (this.getHistory().tage || []).filter((d) => d.taten !== undefined);
+    if (tage.length > 1) {
+      // zweite Linie (Urteile) mit derselben Skala in dasselbe Diagramm
+      const top = Math.max(2, ...tage.map((d) => d.taten));
+      const opt = { min: 0, max: top, width: 760, height: 130, axisLabel: (x) => `Tag ${fmt(x)}` };
+      lineChart($('chartTaten'), tage.map((d) => ({ x: d.tag, y: d.taten, label: `Tag ${d.tag}` })), { ...opt, unit: 'Taten' });
+      const urteile = document.createElement('div');
+      lineChart(urteile, tage.map((d) => ({ x: d.tag, y: d.verurteilt ?? 0, label: `Tag ${d.tag}` })), { ...opt, unit: 'Urteile', color: 'var(--series-2)' });
+      const svg = $('chartTaten').querySelector('svg');
+      const line = urteile.querySelector('path[fill="none"]');
+      if (svg && line) svg.appendChild(line);
+    } else {
+      $('chartTaten').innerHTML = '<p class="leer">Der Verlauf beginnt nach dem ersten Tag.</p>';
+    }
   }
 
   renderDisasters(el) {

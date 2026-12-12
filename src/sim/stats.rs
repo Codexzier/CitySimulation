@@ -113,6 +113,7 @@ pub struct Stats {
     pub forschung: ResearchSummary,
     pub wirtschaft: WirtschaftStats,
     pub katastrophen: crate::sim::disaster::DisasterStats,
+    pub kriminalitaet: crate::sim::crime::CrimeStats,
 }
 
 /// Wirtschaftsansicht: System und die Kennzahlen des letzten Tages.
@@ -280,6 +281,7 @@ impl Simulation {
                 k: self.economy.kennzahlen.clone(),
             },
             katastrophen: self.disaster_stats(),
+            kriminalitaet: self.crime_stats(),
         }
     }
 }

@@ -6,6 +6,7 @@
 
 pub mod calendar;
 pub mod catalog;
+pub mod crime;
 pub mod disaster;
 pub mod economy;
 pub mod emotes;
@@ -106,6 +107,8 @@ pub struct Simulation {
     pub economy: economy::Economy,
     /// Katastrophen und Krankheit (B7)
     pub disasters: disaster::Disasters,
+    /// Gesetze und Kriminalität (B7)
+    pub crime: crime::Crime,
 
     pub seed: u32,
     pub rng: Rng,
@@ -174,6 +177,7 @@ impl Simulation {
             social: social::Social::default(),
             economy: economy::Economy::new(cfg.wirtschaft),
             disasters: disaster::Disasters::default(),
+            crime: crime::Crime::default(),
             seed: 0,
             rng,
             blocks: cfg.stadt_bloecke,
@@ -283,6 +287,7 @@ impl Simulation {
         self.life = life::Life::default();
         self.social = social::Social::default();
         self.disasters = disaster::Disasters::default();
+        self.crime = crime::Crime::default();
         populate(self);
         self.life.hoechstzahl = self.residents.len();
         self.life.hoechst_t = 0.0;
