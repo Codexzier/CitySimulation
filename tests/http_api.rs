@@ -522,6 +522,39 @@ async fn setup_is_open_before_founding_and_needs_the_password_afterwards() {
 }
 
 #[tokio::test]
+async fn setup_changes_the_tft_rest_mode_and_api_v1_shows_it() {
+    let a = setup_app("tft");
+    let v = json(call(&a, "/api/v1/anzeige", &[]).await).await;
+    assert_eq!(v["ruhe"]["aktiv"], true);
+    assert_eq!(v["ruhe"]["art"], "standby");
+    assert_eq!(v["ruhe"]["minuten"], 120);
+    let v = json(call(&a, "/api/einrichtung", &[]).await).await;
+    assert_eq!(v["einstellungen"]["tft"]["ruheArt"], "standby");
+    post(&a, "/api/einrichtung/gruenden", ZWEI_STAEDTE).await;
+    let body = r#"{"tft":{"ruheAktiv":true,"ruheArt":"bildschirmschoner","ruheMinuten":5}}"#;
+    let res = post(&a, "/api/einrichtung/einstellungen", body).await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let body = r#"{"kennwort":"geheim","tft":{"ruheAktiv":true,"ruheArt":"bildschirmschoner","ruheMinuten":5}}"#;
+    let res = post(&a, "/api/einrichtung/einstellungen", body).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["einstellungen"]["tft"]["ruheMinuten"], 5);
+    let v = json(call(&a, "/api/v1/anzeige", &[]).await).await;
+    assert_eq!(v["ruhe"]["art"], "bildschirmschoner");
+    assert_eq!(v["ruhe"]["minuten"], 5);
+    let body =
+        r#"{"kennwort":"geheim","tft":{"ruheAktiv":false,"ruheArt":"standby","ruheMinuten":0}}"#;
+    post(&a, "/api/einrichtung/einstellungen", body).await;
+    let v = json(call(&a, "/api/v1/anzeige", &[]).await).await;
+    assert_eq!(v["ruhe"]["aktiv"], false);
+    assert_eq!(v["ruhe"]["minuten"], 1, "auf 1 Minute begrenzt");
+    let gespeichert = std::fs::read_to_string(a.data_dir.join("einstellungen.json")).unwrap();
+    assert!(
+        gespeichert.contains("\"ruheAktiv\": false") || gespeichert.contains("\"ruheAktiv\":false")
+    );
+}
+
+#[tokio::test]
 async fn setup_saves_restarts_and_loads_a_save_again() {
     let a = setup_app("load");
     post(&a, "/api/einrichtung/gruenden", ZWEI_STAEDTE).await;
@@ -656,9 +689,9 @@ async fn api_v1_is_read_only_with_open_cors() {
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
     let v = json(res).await;
-    assert_eq!(v["version"], "1.1");
+    assert_eq!(v["version"], "1.2");
     assert!(v["serverzeit"].as_i64().unwrap() > 0);
-    assert_eq!(v["endpunkte"].as_array().unwrap().len(), 11);
+    assert_eq!(v["endpunkte"].as_array().unwrap().len(), 12);
     let res = post(&a, "/api/v1/staedte", "{}").await;
     assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");

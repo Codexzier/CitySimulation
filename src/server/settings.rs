@@ -27,6 +27,9 @@ pub const START_STAEDTE_MAX: u32 = 3;
 pub const STAEDTE_OBERGRENZE: u32 = 9;
 pub const EINWOHNER_MIN: u32 = 50;
 const NAMEN: [&str; 3] = ["Neustadt", "Weststadt", "Oststadt"];
+/// Wartezeit ohne Berührung bis Standby oder Bildschirmschoner der TFT-Anzeige
+pub const RUHE_MINUTEN_MIN: u32 = 1;
+pub const RUHE_MINUTEN_MAX: u32 = 1440;
 
 /// Bereich der Speichergrenze, beim Start gemessen.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -100,6 +103,39 @@ pub fn einwohner_fuer(ram_mb: f64) -> u32 {
     ((ram_mb - GRUND_MB).max(0.0) * 1024.0 / KB_JE_EINWOHNER).floor() as u32
 }
 
+/// Was die TFT-Anzeige zeigt, wenn eine Weile niemand auf den Bildschirm getippt hat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuheArt {
+    /// schwarzes Bild (die Beleuchtung des MPI3508 bleibt an)
+    #[default]
+    Standby,
+    /// Stadtkarte bildschirmfüllend mit langsamer Kamerafahrt, Städte im Wechsel
+    Bildschirmschoner,
+}
+
+/// Einstellungen der TFT-Anzeige am Pi (eigenes Programm `tft/`, liest sie über
+/// `/api/v1/anzeige`). Ein Tipp auf den Bildschirm beendet Standby und Bildschirmschoner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TftEinstellungen {
+    /// aus: die Anzeige bleibt immer an
+    pub ruhe_aktiv: bool,
+    pub ruhe_art: RuheArt,
+    /// so viele Minuten nach der letzten Berührung (1–1440)
+    pub ruhe_minuten: u32,
+}
+
+impl Default for TftEinstellungen {
+    fn default() -> Self {
+        Self {
+            ruhe_aktiv: true,
+            ruhe_art: RuheArt::Standby,
+            ruhe_minuten: 120,
+        }
+    }
+}
+
 /// Einstellungen je Startstadt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,6 +166,9 @@ pub struct Einstellungen {
     pub massstab_m: f64,
     #[serde(default)]
     pub vorlagen: Vec<Vorlage>,
+    /// TFT-Anzeige am Pi: Standby oder Bildschirmschoner
+    #[serde(default)]
+    pub tft: TftEinstellungen,
 }
 
 fn massstab_vorgabe() -> f64 {
@@ -148,6 +187,7 @@ pub struct Aenderung {
     pub engine: Option<String>,
     pub massstab_m: Option<f64>,
     pub vorlagen: Option<Vec<Vorlage>>,
+    pub tft: Option<TftEinstellungen>,
 }
 
 impl Einstellungen {
@@ -173,6 +213,7 @@ impl Einstellungen {
             engine: cfg.api_engine.clone(),
             massstab_m: massstab_vorgabe(),
             vorlagen: (0..START_STAEDTE_MAX as usize).map(vorlage).collect(),
+            tft: TftEinstellungen::default(),
         };
         e.begrenzen(ram);
         e
@@ -196,6 +237,10 @@ impl Einstellungen {
         self.speicher_minuten = self.speicher_minuten.clamp(SPEICHER_MIN, SPEICHER_MAX);
         self.engine = self.engine.trim().chars().take(40).collect();
         self.massstab_m = num(self.massstab_m, 0.5, 100.0, 8.0);
+        self.tft.ruhe_minuten = self
+            .tft
+            .ruhe_minuten
+            .clamp(RUHE_MINUTEN_MIN, RUHE_MINUTEN_MAX);
         let max_ew = self
             .max_einwohner_je_stadt(self.start_staedte)
             .max(EINWOHNER_MIN as f64) as u32;
@@ -275,6 +320,9 @@ impl Einstellungen {
         }
         if let Some(v) = a.vorlagen {
             neu.vorlagen = v;
+        }
+        if let Some(v) = a.tft {
+            neu.tft = v;
         }
         neu.begrenzen(ram);
         // die Obergrenze bleibt mindestens bei den laufenden Städten
@@ -425,8 +473,76 @@ mod tests {
         }
     }
 
+    mod tft_einstellungen {
+        use super::*;
+
+        #[test]
+        fn default_is_standby_after_two_hours() {
+            let t = base().tft;
+            assert!(t.ruhe_aktiv);
+            assert_eq!(t.ruhe_art, RuheArt::Standby);
+            assert_eq!(t.ruhe_minuten, 120);
+        }
+
+        #[test]
+        fn reads_camel_case_and_fills_missing_fields() {
+            let t: TftEinstellungen =
+                serde_json::from_str(r#"{"ruheArt":"bildschirmschoner","ruheMinuten":5}"#).unwrap();
+            assert_eq!(t.ruhe_art, RuheArt::Bildschirmschoner);
+            assert_eq!(t.ruhe_minuten, 5);
+            assert!(t.ruhe_aktiv, "fehlendes Feld = Vorgabe");
+            assert!(serde_json::from_str::<TftEinstellungen>(r#"{"ruheArt":"blinken"}"#).is_err());
+        }
+
+        #[test]
+        fn old_settings_file_without_tft_gets_the_default() {
+            let mut v = serde_json::to_value(base()).unwrap();
+            v.as_object_mut().unwrap().remove("tft");
+            let e: Einstellungen = serde_json::from_value(v).unwrap();
+            assert_eq!(e.tft, TftEinstellungen::default());
+        }
+    }
+
     mod aendern {
         use super::*;
+
+        #[test]
+        fn tft_rest_mode_is_changed_and_minutes_are_clamped() {
+            let mut e = base();
+            let a = Aenderung {
+                tft: Some(TftEinstellungen {
+                    ruhe_aktiv: false,
+                    ruhe_art: RuheArt::Bildschirmschoner,
+                    ruhe_minuten: 0,
+                }),
+                ..Default::default()
+            };
+            e.aendern(a, true, 1, ram()).unwrap();
+            assert!(!e.tft.ruhe_aktiv);
+            assert_eq!(e.tft.ruhe_art, RuheArt::Bildschirmschoner);
+            assert_eq!(e.tft.ruhe_minuten, 1);
+            let a = Aenderung {
+                tft: Some(TftEinstellungen {
+                    ruhe_minuten: 5000,
+                    ..TftEinstellungen::default()
+                }),
+                ..Default::default()
+            };
+            e.aendern(a, true, 1, ram()).unwrap();
+            assert_eq!(e.tft.ruhe_minuten, 1440);
+        }
+
+        #[test]
+        fn other_changes_keep_the_tft_settings() {
+            let mut e = base();
+            e.tft.ruhe_art = RuheArt::Bildschirmschoner;
+            let a = Aenderung {
+                cpu_prozent: Some(50.0),
+                ..Default::default()
+            };
+            e.aendern(a, true, 1, ram()).unwrap();
+            assert_eq!(e.tft.ruhe_art, RuheArt::Bildschirmschoner);
+        }
 
         #[test]
         fn save_interval_zero_becomes_one_and_241_becomes_240() {

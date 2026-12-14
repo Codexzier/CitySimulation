@@ -1,4 +1,4 @@
-// Einrichtungsseite: Leistung, Speichern, Gründen der Städte, Spielstände,
+// Einrichtungsseite: Leistung, Speichern, Gründen der Städte, Spielstände, TFT-Anzeige,
 // Folgestadt und die Reiter zur lesenden API.
 
 const $ = (id) => document.getElementById(id);
@@ -10,6 +10,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
 let view = null;
 let promptVorlage = '';
 let apiGeladen = false;
+let tftGeaendert = false;
 
 // ------------------------------------------------------------------ Server
 async function laden() {
@@ -176,10 +177,37 @@ function render() {
       </tr>`).join('')
     : '<tr><td colspan="4" class="sub">Noch kein Spielstand.</td></tr>';
 
+  if (!tftGeaendert) tftAnzeigen(e.tft);
+  tftSperren();
+
   if (document.activeElement !== $('engine')) $('engine').value = e.engine;
   if (document.activeElement !== $('massstab')) $('massstab').value = e.massstabM;
   promptAnzeigen();
   leistungAnzeigen();
+}
+
+// TFT-Anzeige am Pi: Standby oder Bildschirmschoner nach der Wartezeit
+function tftAnzeigen(t) {
+  $('tftRuhe').checked = t.ruheAktiv;
+  for (const r of document.querySelectorAll('input[name="tftArt"]')) r.checked = r.value === t.ruheArt;
+  $('tftMinuten').value = t.ruheMinuten;
+}
+
+function tftSperren() {
+  const an = $('tftRuhe').checked;
+  $('tftWahl').disabled = !an;
+  $('tftMinuten').disabled = !an;
+  $('tftMinuten').closest('.feld').classList.toggle('aus', !an);
+}
+
+function tftLesen() {
+  const art = document.querySelector('input[name="tftArt"]:checked');
+  const min = Math.round(Number($('tftMinuten').value));
+  return {
+    ruheAktiv: $('tftRuhe').checked,
+    ruheArt: art ? art.value : 'standby',
+    ruheMinuten: Math.min(1440, Math.max(1, Number.isFinite(min) ? min : 120)),
+  };
 }
 
 function folgestadtAnzeigen() {
@@ -288,6 +316,19 @@ $('gruenden').addEventListener('click', async () => {
     vorlagen: vorlagenLesen(),
   }, 'Städte gegründet.');
   if (ok && view.staedte.length) location.href = `/stadt/${view.staedte[0].id}/`;
+});
+for (const id of ['tftRuhe', 'tftMinuten', 'tftWahl']) {
+  $(id).addEventListener('input', () => { tftGeaendert = true; tftSperren(); });
+}
+$('tftUebernehmen').addEventListener('click', async () => {
+  const tft = tftLesen();
+  const text = !tft.ruheAktiv
+    ? 'TFT-Einstellungen übernommen: Die Anzeige bleibt immer an.'
+    : `TFT-Einstellungen übernommen: ${tft.ruheArt === 'standby' ? 'Standby' : 'Bildschirmschoner'} nach ${zahl(tft.ruheMinuten)} ${tft.ruheMinuten === 1 ? 'Minute' : 'Minuten'}.`;
+  if (await senden('/api/einrichtung/einstellungen', { tft }, text)) {
+    tftGeaendert = false;
+    render();
+  }
 });
 $('fortsetzen').addEventListener('click', () => senden('/api/einrichtung/fortsetzen', {}, 'Gespeichert, die Städte laufen weiter.'));
 $('jetztSpeichern').addEventListener('click', () => senden('/api/einrichtung/speichern', {}, 'Gespeichert.'));

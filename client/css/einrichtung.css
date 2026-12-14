@@ -184,3 +184,10 @@ table.liste a { color: #8cbcf3; }
   main { padding: 10px; }
   .pause { flex-direction: column; align-items: stretch; }
 }
+
+.schalter { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+.wahl { border: none; padding: 0; }
+.wahl legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.wahl label { display: flex; align-items: baseline; gap: 8px; margin: 4px 0; font-weight: 400; cursor: pointer; }
+.wahl:disabled, .feld.aus { opacity: 0.5; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }

@@ -12,6 +12,7 @@
 
 use crate::server::http::{send_json, to_json, with_sim, AppState};
 use crate::server::hub::RETRY;
+use crate::server::settings::TftEinstellungen;
 use crate::server::ticker::json_frame;
 use crate::server::welt::Stadt;
 use crate::sim::catalog::{self, CATALOG};
@@ -30,7 +31,7 @@ use axum::Router;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub const VERSION: &str = "1.1";
+pub const VERSION: &str = "1.2";
 const PREFIX: &str = "/api/v1";
 
 /// Endpunkte (Pfad unter /api/v1, Kurzbeschreibung) – Quelle für `/api/v1` und OpenAPI.
@@ -43,6 +44,7 @@ const ENDPUNKTE: &[(&str, &str)] = &[
     ("/staedte/{id}/verkehr", "Linien (Ringbahn, Straßenbahn) mit Gleisverlauf, Haltestellen und Fahrplan"),
     ("/staedte/{id}/zustand", "Uhrzeit, Tag, Jahr, Jahreszeit, Tag oder Nacht, Wetter, Luftqualität, Kennzahlen"),
     ("/staedte/{id}/anzeige", "Kurzfassung für kleine Anzeigen: wichtigste Kennzahlen und Karte mit Gebäudearten"),
+    ("/anzeige", "Einstellungen der TFT-Anzeige: Standby oder Bildschirmschoner und Wartezeit"),
     ("/staedte/{id}/personen/{pid}", "Lebenslauf einer Person wie im Lebenslauf-Fenster"),
     ("/staedte/{id}/strom", "Live-Datenstrom (Server-Sent Events): gebaeude, abriss, figur, figur_weg, emote, wetter, uhr, meldung, strassen, verkehr"),
     ("/beschreibung", "diese Beschreibung im OpenAPI-Format"),
@@ -59,6 +61,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/api/v1/staedte/{id}/verkehr", get(verkehr_route))
         .route("/api/v1/staedte/{id}/zustand", get(zustand_route))
         .route("/api/v1/staedte/{id}/anzeige", get(anzeige_route))
+        .route("/api/v1/anzeige", get(anzeige_einstellungen_route))
         .route("/api/v1/staedte/{id}/personen/{pid}", get(person_route))
         .route("/api/v1/staedte/{id}/strom", get(strom))
         .route("/api/v1/{*rest}", any(unbekannt))
@@ -262,6 +265,16 @@ async fn anzeige_route(
 ) -> Response<Body> {
     let nr = id.parse::<u32>().unwrap_or(0);
     per_city(&st, &id, &headers, move |s| Some(anzeige(s, nr))).await
+}
+
+async fn anzeige_einstellungen_route(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    ok(
+        &headers,
+        &anzeige_einstellungen(&st.welt.einstellungen().tft),
+    )
 }
 
 async fn person_route(
@@ -638,6 +651,17 @@ pub fn anzeige(sim: &Simulation, id: u32) -> Value {
     })
 }
 
+/// Einstellungen der TFT-Anzeige von der Einrichtungsseite.
+pub fn anzeige_einstellungen(t: &TftEinstellungen) -> Value {
+    json!({
+        "ruhe": {
+            "aktiv": t.ruhe_aktiv,
+            "art": t.ruhe_art,
+            "minuten": t.ruhe_minuten,
+        }
+    })
+}
+
 /// Stadtlage wie in der Kopfleiste der Ansicht: laufende Katastrophen, sonst
 /// Vorwarnung, sonst ruhig.
 fn lage(k: &crate::sim::disaster::DisasterStats) -> Value {
@@ -837,6 +861,10 @@ fn felder(p: &str) -> (&'static str, &'static str) {
             "id, stadt, ausgestorben, uhr, wetter (typ, text, temp), einwohner, arbeit, unterwegs, zuhause, luft (index, text), forschung (aktiv, prozent, erforscht, gesamt), lage (stufe ruhig/vorwarnung/ausbruch, text, kranke_prozent), kasse, wirtschaft, zufriedenheit, karte (groesse, raster[], legende)",
             "Für kleine Anzeigen wie den TFT am Raspberry Pi. Im Raster stehen auf bebauten Grundstücken W, I, V oder O statt B.",
         ),
+        "/anzeige" => (
+            "ruhe (aktiv, art standby oder bildschirmschoner, minuten)",
+            "Wird auf der Einrichtungsseite eingestellt. Nach so vielen Minuten ohne Berührung zeigt die TFT-Anzeige Standby (schwarz) oder den Bildschirmschoner; ein Tipp beendet ihn.",
+        ),
         "/staedte/{id}/personen/{pid}" => ("Lebenslauf: Name, Alter, Familie, Freunde, Gedankenverlauf, Arbeit, Wohnung", ""),
         "/staedte/{id}/strom" => (
             "Ereignisse: gebaeude (wie /gebaeude), abriss {id}, figur {id, typ, punkte[], t0, dauer, verkehrsmittel}, figur_weg {id}, emote {ziel, id, emote, dauer}, wetter, uhr, meldung {text, kategorie}, strassen {raster}, verkehr (neu laden)",
@@ -992,6 +1020,33 @@ mod tests {
                 .map(|r| r.as_str().unwrap())
                 .collect();
             assert!(!all.contains('W') && all.contains('B'));
+        }
+    }
+
+    mod anzeige_einstellungen {
+        use super::*;
+        use crate::server::settings::RuheArt;
+
+        #[test]
+        fn default_is_standby_after_120_minutes() {
+            let v = anzeige_einstellungen(&TftEinstellungen::default());
+            assert_eq!(
+                v,
+                json!({ "ruhe": { "aktiv": true, "art": "standby", "minuten": 120 } })
+            );
+        }
+
+        #[test]
+        fn screensaver_is_named_bildschirmschoner() {
+            let t = TftEinstellungen {
+                ruhe_aktiv: false,
+                ruhe_art: RuheArt::Bildschirmschoner,
+                ruhe_minuten: 15,
+            };
+            let v = anzeige_einstellungen(&t);
+            assert_eq!(v["ruhe"]["art"], "bildschirmschoner");
+            assert_eq!(v["ruhe"]["aktiv"], false);
+            assert_eq!(v["ruhe"]["minuten"], 15);
         }
     }
 
