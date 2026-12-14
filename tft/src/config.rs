@@ -6,10 +6,11 @@ use std::time::Duration;
 /// Wie der Bildschirm abgeschaltet wird.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Aus {
-    /// Framebuffer abschalten (FBIOBLANK): das HDMI-Signal geht aus.
-    Blank,
-    /// nur schwarz zeichnen (Beleuchtung bleibt an)
+    /// nur schwarz zeichnen (Beleuchtung bleibt an); Standard, weil der MPI3508 ohne
+    /// HDMI-Signal „No Signal“ bei voller Beleuchtung zeigt
     Schwarz,
+    /// zusätzlich den Framebuffer abschalten (FBIOBLANK): das HDMI-Signal geht aus
+    Blank,
     /// eigene Befehle, z. B. `vcgencmd display_power 0` und `… 1`
     Befehl { aus: String, an: String },
 }
@@ -23,8 +24,10 @@ pub struct Config {
     pub wechsel: Duration,
     /// so oft werden die Werte der angezeigten Stadt neu geholt
     pub aktualisieren: Duration,
-    /// so lange bleibt der Bildschirm nach einem Tipp an
-    pub an_dauer: Duration,
+    /// Bildschirmschoner: Bildpunkte je Kachel (Vergrößerung der Karte)
+    pub schoner_zoom: u32,
+    /// Bildschirmschoner: Bilder je Sekunde
+    pub schoner_bilder: u32,
     pub framebuffer: PathBuf,
     /// Touch-Gerät; `None` = automatisch suchen
     pub touch: Option<PathBuf>,
@@ -43,11 +46,12 @@ impl Default for Config {
             api_schluessel: None,
             wechsel: Duration::from_secs(60),
             aktualisieren: Duration::from_secs(15),
-            an_dauer: Duration::from_secs(2 * 3600),
+            schoner_zoom: 16,
+            schoner_bilder: 10,
             framebuffer: PathBuf::from("/dev/fb0"),
             touch: None,
             konsole: Some(PathBuf::from("/dev/tty0")),
-            aus: Aus::Blank,
+            aus: Aus::Schwarz,
             breite: 480,
             hoehe: 320,
         }
@@ -76,8 +80,8 @@ impl Config {
         let aus = match (text("TFT_AUS_BEFEHL"), text("TFT_AN_BEFEHL")) {
             (Some(aus), Some(an)) => Aus::Befehl { aus, an },
             _ => match text("TFT_AUS").as_deref() {
-                Some("schwarz") => Aus::Schwarz,
-                _ => Aus::Blank,
+                Some("blank") => Aus::Blank,
+                _ => Aus::Schwarz,
             },
         };
         Self {
@@ -88,8 +92,8 @@ impl Config {
             api_schluessel: text("TFT_API_SCHLUESSEL"),
             wechsel: Duration::from_secs(zahl("TFT_WECHSEL_SEKUNDEN", 60, 10, 3600)),
             aktualisieren: Duration::from_secs(zahl("TFT_AKTUALISIEREN_SEKUNDEN", 15, 2, 600)),
-            // 0 = Bildschirm bleibt immer an
-            an_dauer: Duration::from_secs(zahl("TFT_AN_MINUTEN", 120, 0, 24 * 60) * 60),
+            schoner_zoom: zahl("TFT_SCHONER_ZOOM", 16, 4, 48) as u32,
+            schoner_bilder: zahl("TFT_SCHONER_BILDER", 10, 1, 30) as u32,
             framebuffer: text("TFT_FRAMEBUFFER")
                 .map(PathBuf::from)
                 .unwrap_or(d.framebuffer),
@@ -127,7 +131,8 @@ mod tests {
             let c = from(&[]);
             assert_eq!(c, Config::default());
             assert_eq!(c.wechsel, Duration::from_secs(60));
-            assert_eq!(c.an_dauer, Duration::from_secs(7200));
+            assert_eq!(c.aus, Aus::Schwarz);
+            assert_eq!((c.schoner_zoom, c.schoner_bilder), (16, 10));
             assert_eq!((c.breite, c.hoehe), (480, 320));
         }
 
@@ -137,14 +142,15 @@ mod tests {
                 ("TFT_SERVER", "http://stadt:8080/"),
                 ("TFT_API_SCHLUESSEL", "abc"),
                 ("TFT_WECHSEL_SEKUNDEN", "30"),
-                ("TFT_AN_MINUTEN", "5"),
+                ("TFT_SCHONER_ZOOM", "24"),
+                ("TFT_SCHONER_BILDER", "5"),
                 ("TFT_TOUCH", "/dev/input/event3"),
                 ("TFT_KONSOLE", "aus"),
             ]);
             assert_eq!(c.server, "http://stadt:8080");
             assert_eq!(c.api_schluessel.as_deref(), Some("abc"));
             assert_eq!(c.wechsel, Duration::from_secs(30));
-            assert_eq!(c.an_dauer, Duration::from_secs(300));
+            assert_eq!((c.schoner_zoom, c.schoner_bilder), (24, 5));
             assert_eq!(c.touch, Some(PathBuf::from("/dev/input/event3")));
             assert_eq!(c.konsole, None);
         }
@@ -155,16 +161,20 @@ mod tests {
                 ("TFT_WECHSEL_SEKUNDEN", "1"),
                 ("TFT_AKTUALISIEREN_SEKUNDEN", "abc"),
                 ("TFT_BREITE", "99999"),
+                ("TFT_SCHONER_ZOOM", "1"),
+                ("TFT_SCHONER_BILDER", "500"),
             ]);
             assert_eq!(c.wechsel, Duration::from_secs(10));
             assert_eq!(c.aktualisieren, Duration::from_secs(15));
             assert_eq!(c.breite, 1920);
+            assert_eq!((c.schoner_zoom, c.schoner_bilder), (4, 30));
         }
 
         #[test]
         fn switch_off_mode_follows_the_variables() {
+            assert_eq!(from(&[("TFT_AUS", "blank")]).aus, Aus::Blank);
             assert_eq!(from(&[("TFT_AUS", "schwarz")]).aus, Aus::Schwarz);
-            assert_eq!(from(&[("TFT_AUS_BEFEHL", "x")]).aus, Aus::Blank);
+            assert_eq!(from(&[("TFT_AUS_BEFEHL", "x")]).aus, Aus::Schwarz);
             assert_eq!(
                 from(&[
                     ("TFT_AUS_BEFEHL", "vcgencmd display_power 0"),

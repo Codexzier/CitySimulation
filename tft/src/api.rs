@@ -1,5 +1,6 @@
-//! Daten der Simulation: Liste der Städte (`/api/v1/staedte`) und Kurzfassung einer
-//! Stadt (`/api/v1/staedte/{id}/anzeige`).
+//! Daten der Simulation: Liste der Städte (`/api/v1/staedte`), Kurzfassung einer
+//! Stadt (`/api/v1/staedte/{id}/anzeige`) und die Einstellungen der Anzeige aus der
+//! Einrichtungsseite (`/api/v1/anzeige`).
 
 use crate::http::{self, Adresse, Fehler};
 use serde::Deserialize;
@@ -82,6 +83,44 @@ pub struct Karte {
     pub raster: Vec<String>,
 }
 
+/// Was nach der Wartezeit ohne Berührung kommt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuheArt {
+    /// schwarzes Bild
+    #[default]
+    Standby,
+    /// Karte einer Stadt über den ganzen Bildschirm, die Kamera fährt langsam darüber
+    Bildschirmschoner,
+}
+
+/// Standby oder Bildschirmschoner, eingestellt auf der Einrichtungsseite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Ruhe {
+    pub aktiv: bool,
+    pub art: RuheArt,
+    /// Minuten nach der letzten Berührung
+    pub minuten: u32,
+}
+
+impl Default for Ruhe {
+    /// wie auf dem Server: Standby nach zwei Stunden
+    fn default() -> Self {
+        Self {
+            aktiv: true,
+            art: RuheArt::Standby,
+            minuten: 120,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+pub struct AnzeigeEinstellungen {
+    #[serde(default)]
+    pub ruhe: Ruhe,
+}
+
 /// Zugang zur API der laufenden Simulation.
 pub struct Quelle {
     adresse: Adresse,
@@ -109,6 +148,12 @@ impl Quelle {
 
     pub fn anzeige(&self, id: u32) -> Result<Anzeige, Fehler> {
         self.get(&format!("/api/v1/staedte/{id}/anzeige"))
+    }
+
+    /// Einstellungen der Anzeige (ab API 1.2; ältere Server antworten mit 404).
+    pub fn einstellungen(&self) -> Result<Ruhe, Fehler> {
+        self.get::<AnzeigeEinstellungen>("/api/v1/anzeige")
+            .map(|e| e.ruhe)
     }
 }
 
@@ -159,6 +204,36 @@ mod tests {
             assert_eq!(a.forschung.aktiv, None);
             assert!(!a.ausgestorben);
             assert_eq!(a.wirtschaft, "");
+        }
+    }
+
+    mod einstellungen {
+        use super::*;
+
+        #[test]
+        fn reads_the_rest_mode() {
+            let e: AnzeigeEinstellungen = serde_json::from_str(
+                r#"{"ruhe":{"aktiv":true,"art":"bildschirmschoner","minuten":5}}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                e.ruhe,
+                Ruhe {
+                    aktiv: true,
+                    art: RuheArt::Bildschirmschoner,
+                    minuten: 5
+                }
+            );
+        }
+
+        #[test]
+        fn missing_fields_mean_standby_after_two_hours() {
+            let e: AnzeigeEinstellungen = serde_json::from_str("{}").unwrap();
+            assert_eq!(e.ruhe, Ruhe::default());
+            let e: AnzeigeEinstellungen =
+                serde_json::from_str(r#"{"ruhe":{"aktiv":false}}"#).unwrap();
+            assert!(!e.ruhe.aktiv);
+            assert_eq!(e.ruhe.minuten, 120);
         }
     }
 

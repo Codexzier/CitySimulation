@@ -37,8 +37,8 @@ impl Canvas {
 
     /// Rechteck füllen; Teile außerhalb der Fläche werden abgeschnitten.
     pub fn rechteck(&mut self, x: i32, y: i32, w: u32, h: u32, f: Farbe) {
-        let x0 = x.max(0) as u32;
-        let y0 = y.max(0) as u32;
+        let x0 = x.clamp(0, self.breite as i32) as u32;
+        let y0 = y.clamp(0, self.hoehe as i32) as u32;
         let x1 = (x + w as i32).clamp(0, self.breite as i32) as u32;
         let y1 = (y + h as i32).clamp(0, self.hoehe as i32) as u32;
         for yy in y0..y1 {
@@ -106,6 +106,14 @@ mod tests {
             assert_eq!(c.punkt(2, 2), 0);
             assert_eq!(c.punkt(3, 3), 2);
             assert!(!c.px.contains(&3));
+        }
+
+        #[test]
+        fn starting_right_of_the_last_row_draws_nothing() {
+            let mut c = Canvas::new(4, 4);
+            c.rechteck(6, 3, 2, 1, 5);
+            c.rechteck(1, 9, 2, 2, 5);
+            assert!(c.px.iter().all(|&p| p == 0));
         }
     }
 

@@ -91,14 +91,16 @@ services:
       - /dev/tty0:/dev/tty0       # Konsole in den Grafikmodus schalten
     cap_add:
       - SYS_TTY_CONFIG            # nötig für den Grafikmodus der Konsole
-    cpus: "0.25"
+    cpus: "0.5"
     mem_limit: 32m
     environment:
       TZ: "Europe/Berlin"
       TFT_SERVER: "http://stadt:8080"
       TFT_API_SCHLUESSEL: ""        # wie API_SCHLUESSEL oben, falls gesetzt
-      TFT_WECHSEL_SEKUNDEN: "60"    # nächste Stadt nach 60 Sekunden
+      TFT_WECHSEL_SEKUNDEN: "60"    # nächste Stadt nach 60 Sekunden (auch im Bildschirmschoner)
       TFT_AKTUALISIEREN_SEKUNDEN: "15"
-      TFT_AN_MINUTEN: "120"         # nach einem Tipp 2 Stunden an (0 = immer an)
-      TFT_AUS: "blank"              # blank = HDMI-Signal aus, schwarz = nur schwarzes Bild
+      # Standby/Bildschirmschoner und Wartezeit: Einrichtungsseite, Tab Einstellungen
+      TFT_AUS: "schwarz"            # Standby: schwarz = schwarzes Bild, blank = zusätzlich HDMI-Signal aus
+      TFT_SCHONER_ZOOM: "16"        # Bildschirmschoner: Bildpunkte je Kachel (4–48)
+      TFT_SCHONER_BILDER: "10"      # Bildschirmschoner: Bilder je Sekunde (1–30)
       # TFT_TOUCH: "/dev/input/event0"   # nur nötig, wenn der Touch nicht gefunden wird

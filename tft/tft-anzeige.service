@@ -9,7 +9,7 @@ Wants=network-online.target
 [Service]
 ExecStart=/usr/local/bin/tft-anzeige
 Environment=TFT_SERVER=http://127.0.0.1:8080
-Environment=TFT_AN_MINUTEN=120
+# Standby/Bildschirmschoner und Wartezeit kommen von der Einrichtungsseite
 # Beispiel: Abschalten über die Firmware (nur ohne vc4-kms-v3d)
 # Environment="TFT_AUS_BEFEHL=vcgencmd display_power 0" "TFT_AN_BEFEHL=vcgencmd display_power 1"
 Restart=always

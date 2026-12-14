@@ -99,7 +99,7 @@ fn main() {
             touch::starten(p.clone(), tx.clone(), Nachricht::Tipp);
         }
         None => eprintln!(
-            "tft-anzeige: kein Touch gefunden (TFT_TOUCH setzen); der Bildschirm bleibt an"
+            "tft-anzeige: kein Touch gefunden (TFT_TOUCH setzen); Standby und Bildschirmschoner bleiben aus"
         ),
     }
     let quelle = match Quelle::new(&cfg.server, cfg.api_schluessel.clone()) {
@@ -114,26 +114,18 @@ fn main() {
         aus: cfg.aus.clone(),
     };
     let mut st = Steuerung::new(&cfg, quelle, ausgabe, touch_pfad.is_some(), Instant::now());
-    // ein noch dunkler Bildschirm (z. B. nach einem Absturz) wird eingeschaltet
+    // ein noch abgeschaltetes Signal (z. B. nach einem Absturz) wird eingeschaltet
     let _ = st.ausgabe_mut().schalten(true);
 
     loop {
         st.takt(Instant::now());
-        let nachricht = match st.naechste_frist() {
-            Some(frist) => {
-                let warten = frist.saturating_duration_since(Instant::now());
-                match rx.recv_timeout(warten) {
-                    Ok(n) => Some(n),
-                    Err(mpsc::RecvTimeoutError::Timeout) => None,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => Some(Nachricht::Ende),
-                }
-            }
-            None => Some(rx.recv().unwrap_or(Nachricht::Ende)),
-        };
-        match nachricht {
-            Some(Nachricht::Tipp) => st.tipp(Instant::now()),
-            Some(Nachricht::Ende) => break,
-            None => {}
+        let warten = st
+            .naechste_frist()
+            .saturating_duration_since(Instant::now());
+        match rx.recv_timeout(warten) {
+            Ok(Nachricht::Tipp) => st.tipp(Instant::now()),
+            Ok(Nachricht::Ende) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
     println!("tft-anzeige: beendet");

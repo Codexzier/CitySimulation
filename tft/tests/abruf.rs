@@ -1,11 +1,12 @@
 //! Abruf über echtes HTTP: kleiner Testserver auf 127.0.0.1, der wie die Simulation
-//! antwortet (mit Content-Length und mit chunked), dann Zeichnen und Stadtwechsel.
+//! antwortet (mit Content-Length und mit chunked), dann Zeichnen, Stadtwechsel und
+//! Einstellungen der Einrichtungsseite.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tft_anzeige::api::Quelle;
+use tft_anzeige::api::{Quelle, RuheArt};
 use tft_anzeige::app::{Ausgabe, Steuerung};
 use tft_anzeige::canvas::Canvas;
 use tft_anzeige::config::Config;
@@ -51,6 +52,12 @@ fn server(schluessel: Option<&'static str>) -> (String, Arc<Mutex<Vec<String>>>)
                     "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{a}\r\n{:x}\r\n{b}\r\n0\r\n\r\n",
                     a.len(),
                     b.len()
+                )
+            } else if pfad == "/api/v1/anzeige" {
+                let body = r#"{"ruhe":{"aktiv":true,"art":"bildschirmschoner","minuten":3}}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
                 )
             } else if let Some(id) = pfad
                 .strip_prefix("/api/v1/staedte/")
@@ -140,7 +147,7 @@ fn runs_the_rotation_against_the_server() {
         .unwrap()
         .iter()
         .map(|r| r.split_whitespace().nth(1).unwrap().to_string())
-        .filter(|p| p.ends_with("/anzeige"))
+        .filter(|p| p.starts_with("/api/v1/staedte/"))
         .collect();
     assert_eq!(
         pfade,
@@ -151,4 +158,14 @@ fn runs_the_rotation_against_the_server() {
         ]
     );
     assert_eq!(st.ausgabe().0.len(), 3);
+    assert_eq!(st.ruhe().art, RuheArt::Bildschirmschoner);
+}
+
+#[test]
+fn reads_the_rest_mode_from_the_setup_page() {
+    let (addr, _) = server(None);
+    let r = Quelle::new(&addr, None).unwrap().einstellungen().unwrap();
+    assert!(r.aktiv);
+    assert_eq!(r.art, RuheArt::Bildschirmschoner);
+    assert_eq!(r.minuten, 3);
 }

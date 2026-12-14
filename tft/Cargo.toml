@@ -1,6 +1,6 @@
 [package]
 name = "tft-anzeige"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "Anzeige der Stadtsimulation auf dem 3,5-Zoll-TFT (MPI3508) am Raspberry Pi: Kennzahlen und 2D-Karte direkt im Framebuffer"
 license = "MIT"

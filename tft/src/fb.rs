@@ -150,24 +150,63 @@ pub fn umrechnen(
     xoffset: u32,
     puffer: &mut Vec<u8>,
 ) {
-    let xmap = zuordnung(c.breite, xres);
-    let ymap = zuordnung(c.hoehe, yres);
-    puffer.clear();
-    puffer.resize(zeilenlaenge * yres as usize, 0);
-    let start_x = xoffset as usize * f.bytes;
-    for (y, &qy) in ymap.iter().enumerate() {
-        let zeile = &c.px[(qy * c.breite) as usize..((qy + 1) * c.breite) as usize];
-        let ziel = &mut puffer[y * zeilenlaenge..(y + 1) * zeilenlaenge];
-        let mut letzte = (u32::MAX, 0u32);
-        for (x, &qx) in xmap.iter().enumerate() {
-            let farbe = zeile[qx as usize];
-            // benachbarte Punkte haben meist dieselbe Farbe
-            if farbe != letzte.0 {
-                letzte = (farbe, packen(farbe, f));
-            }
-            let o = start_x + x * f.bytes;
-            if o + f.bytes <= ziel.len() {
-                ziel[o..o + f.bytes].copy_from_slice(&letzte.1.to_le_bytes()[..f.bytes]);
+    let s = Streckung::new(c, xres, yres);
+    s.umrechnen(c, f, zeilenlaenge, xoffset, puffer);
+}
+
+/// Zuordnung Ziel- zu Quellpunkten; bleibt gleich, solange sich die Größen nicht ändern
+/// (der Bildschirmschoner zeichnet bis zu 30 Bilder je Sekunde).
+#[derive(Debug, Clone, Default)]
+struct Streckung {
+    quelle: (u32, u32),
+    xmap: Vec<u32>,
+    ymap: Vec<u32>,
+}
+
+impl Streckung {
+    fn new(c: &Canvas, xres: u32, yres: u32) -> Self {
+        Self {
+            quelle: (c.breite, c.hoehe),
+            xmap: zuordnung(c.breite, xres),
+            ymap: zuordnung(c.hoehe, yres),
+        }
+    }
+
+    fn passt(&self, c: &Canvas, xres: u32, yres: u32) -> bool {
+        self.quelle == (c.breite, c.hoehe)
+            && self.xmap.len() == xres as usize
+            && self.ymap.len() == yres as usize
+    }
+
+    fn umrechnen(
+        &self,
+        c: &Canvas,
+        f: &Format,
+        zeilenlaenge: usize,
+        xoffset: u32,
+        puffer: &mut Vec<u8>,
+    ) {
+        // nur beim ersten Mal (oder neuer Größe) anlegen; der Rand bleibt dann leer
+        let laenge = zeilenlaenge * self.ymap.len();
+        if puffer.len() != laenge {
+            puffer.clear();
+            puffer.resize(laenge, 0);
+        }
+        let start_x = xoffset as usize * f.bytes;
+        for (y, &qy) in self.ymap.iter().enumerate() {
+            let zeile = &c.px[(qy * c.breite) as usize..((qy + 1) * c.breite) as usize];
+            let ziel = &mut puffer[y * zeilenlaenge..(y + 1) * zeilenlaenge];
+            let mut letzte = (u32::MAX, 0u32);
+            for (x, &qx) in self.xmap.iter().enumerate() {
+                let farbe = zeile[qx as usize];
+                // benachbarte Punkte haben meist dieselbe Farbe
+                if farbe != letzte.0 {
+                    letzte = (farbe, packen(farbe, f));
+                }
+                let o = start_x + x * f.bytes;
+                if o + f.bytes <= ziel.len() {
+                    ziel[o..o + f.bytes].copy_from_slice(&letzte.1.to_le_bytes()[..f.bytes]);
+                }
             }
         }
     }
@@ -182,6 +221,7 @@ pub struct Framebuffer {
     xoffset: u32,
     yoffset: u32,
     puffer: Vec<u8>,
+    streckung: Streckung,
 }
 
 impl Framebuffer {
@@ -224,16 +264,18 @@ impl Framebuffer {
             xoffset: var.xoffset,
             yoffset: var.yoffset,
             puffer: Vec::new(),
+            streckung: Streckung::default(),
         })
     }
 
     /// Zeichenfläche anzeigen.
     pub fn zeigen(&mut self, c: &Canvas) -> io::Result<()> {
-        umrechnen(
+        if !self.streckung.passt(c, self.xres, self.yres) {
+            self.streckung = Streckung::new(c, self.xres, self.yres);
+        }
+        self.streckung.umrechnen(
             c,
             &self.format,
-            self.xres,
-            self.yres,
             self.zeilenlaenge,
             self.xoffset,
             &mut self.puffer,
@@ -242,8 +284,8 @@ impl Framebuffer {
             .write_all_at(&self.puffer, self.yoffset as u64 * self.zeilenlaenge as u64)
     }
 
-    /// Bildschirm ab- (`false`) oder einschalten (`true`) über FBIOBLANK. Je nach Treiber
-    /// geht dabei das HDMI-Signal aus; der MPI3508 schaltet dann seine Beleuchtung ab.
+    /// HDMI-Signal ab- (`false`) oder einschalten (`true`) über FBIOBLANK. Der MPI3508
+    /// zeigt ohne Signal „No Signal“ bei voller Beleuchtung; deshalb nur mit `TFT_AUS=blank`.
     pub fn signal(&self, an: bool) -> io::Result<()> {
         let modus = if an {
             FB_BLANK_UNBLANK
@@ -326,6 +368,32 @@ mod tests {
                 .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                 .collect();
             assert_eq!(werte, vec![1, 1, 2, 2, 1, 1, 2, 2]);
+        }
+    }
+
+    mod streckung {
+        use super::*;
+
+        #[test]
+        fn fits_only_the_same_sizes() {
+            let c = Canvas::new(480, 320);
+            let s = Streckung::new(&c, 640, 480);
+            assert!(s.passt(&c, 640, 480));
+            assert!(!s.passt(&c, 480, 320));
+            assert!(!s.passt(&Canvas::new(320, 240), 640, 480));
+            assert!(!Streckung::default().passt(&c, 640, 480));
+        }
+
+        #[test]
+        fn reused_buffer_gets_the_new_picture() {
+            let mut c = Canvas::new(2, 1);
+            let s = Streckung::new(&c, 2, 1);
+            let mut p = Vec::new();
+            c.px = vec![0xff0000, 0xff0000];
+            s.umrechnen(&c, &Format::RGB565, 6, 0, &mut p);
+            c.px = vec![0x0000ff, 0x0000ff];
+            s.umrechnen(&c, &Format::RGB565, 6, 0, &mut p);
+            assert_eq!(p, vec![0x1f, 0x00, 0x1f, 0x00, 0, 0]);
         }
     }
 
