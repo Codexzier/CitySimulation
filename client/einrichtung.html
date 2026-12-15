@@ -66,6 +66,27 @@
         </div>
       </section>
 
+      <section class="karte" aria-labelledby="h-tft">
+        <h2 id="h-tft">TFT-Anzeige am Pi</h2>
+        <p class="sub">Gilt für das Zusatzprogramm im Ordner <code>tft/</code>. Ein Tipp auf das Display beendet Standby und Bildschirmschoner. Die Anzeige übernimmt Änderungen innerhalb einer Minute.</p>
+        <div class="feld">
+          <label class="schalter"><input type="checkbox" id="tftRuhe"> Standby oder Bildschirmschoner nach einer Wartezeit</label>
+          <div class="sub">Aus: Die Stadtanzeige bleibt immer an.</div>
+        </div>
+        <fieldset class="feld wahl" id="tftWahl">
+          <legend>Art</legend>
+          <label><input type="radio" name="tftArt" value="standby"> <span><strong>Standby:</strong> schwarzes Bild <span class="sub">(die Beleuchtung des Displays bleibt an)</span></span></label>
+          <label><input type="radio" name="tftArt" value="bildschirmschoner"> <span><strong>Bildschirmschoner:</strong> Karte einer Stadt vergrößert über den ganzen Bildschirm, die Kamera fährt langsam darüber; die Städte wechseln sich ab</span></label>
+        </fieldset>
+        <div class="feld">
+          <label for="tftMinuten">Wartezeit</label>
+          <div class="reihe"><input type="number" id="tftMinuten" min="1" max="1440" step="1"> <span>Minuten nach der letzten Berührung (1–1440)</span></div>
+        </div>
+        <div class="aktionen">
+          <button id="tftUebernehmen" class="haupt">TFT-Einstellungen übernehmen</button>
+        </div>
+      </section>
+
       <section class="karte" id="gruendung" aria-labelledby="h-gruendung" hidden>
         <h2 id="h-gruendung">Städte gründen</h2>
         <div class="feld">
@@ -103,27 +124,6 @@
           <thead><tr><th>Gespeichert</th><th>Städte</th><th>Größe</th><th></th></tr></thead>
           <tbody id="staende"></tbody>
         </table>
-      </section>
-
-      <section class="karte" aria-labelledby="h-tft">
-        <h2 id="h-tft">TFT-Anzeige am Pi</h2>
-        <p class="sub">Gilt für das Zusatzprogramm im Ordner <code>tft/</code>. Ein Tipp auf das Display beendet Standby und Bildschirmschoner. Die Anzeige übernimmt Änderungen innerhalb einer Minute.</p>
-        <div class="feld">
-          <label class="schalter"><input type="checkbox" id="tftRuhe"> Standby oder Bildschirmschoner nach einer Wartezeit</label>
-          <div class="sub">Aus: Die Stadtanzeige bleibt immer an.</div>
-        </div>
-        <fieldset class="feld wahl" id="tftWahl">
-          <legend>Art</legend>
-          <label><input type="radio" name="tftArt" value="standby"> <span><strong>Standby:</strong> schwarzes Bild <span class="sub">(die Beleuchtung des Displays bleibt an)</span></span></label>
-          <label><input type="radio" name="tftArt" value="bildschirmschoner"> <span><strong>Bildschirmschoner:</strong> Karte einer Stadt vergrößert über den ganzen Bildschirm, die Kamera fährt langsam darüber; die Städte wechseln sich ab</span></label>
-        </fieldset>
-        <div class="feld">
-          <label for="tftMinuten">Wartezeit</label>
-          <div class="reihe"><input type="number" id="tftMinuten" min="1" max="1440" step="1"> <span>Minuten nach der letzten Berührung (1–1440)</span></div>
-        </div>
-        <div class="aktionen">
-          <button id="tftUebernehmen" class="haupt">TFT-Einstellungen übernehmen</button>
-        </div>
       </section>
     </section>
 

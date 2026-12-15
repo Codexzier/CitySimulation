@@ -663,7 +663,8 @@ Framebuffers und das Touch-Gerät, z. B. `Touch /dev/input/event0`.
 **Schritt 6: Standby und Bildschirmschoner testen.**
 
 1. Im Browser `http://<IP-des-Pi>:8080/einrichtung.html` öffnen, Tab „Einstellungen“.
-2. Unten bei „TFT-Anzeige am Pi“ das Kennwort oben eintragen (falls gesetzt), „Standby oder
+2. Im Bereich „TFT-Anzeige am Pi“ (direkt unter „Leistung und Speichern“) das Kennwort
+   oben eintragen (falls gesetzt), „Standby oder
    Bildschirmschoner nach einer Wartezeit“ anhaken, „Bildschirmschoner“ wählen, Wartezeit
    `1` eintragen und „TFT-Einstellungen übernehmen“ drücken.
 3. Bis zu 2 Minuten warten, ohne den TFT zu berühren: Die Karte füllt den Bildschirm und
