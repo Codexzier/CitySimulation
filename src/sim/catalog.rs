@@ -157,9 +157,13 @@ fn letters(from: u8, to: u8) -> impl Iterator<Item = char> {
     (from..=to).map(char::from)
 }
 
-/// Kenney-Modelle als Übergang (Variante = Index). Leer = immer Quader.
+/// Schlüssel mit eigenem Modell (AiModellCreator, `Assets/modelle/<schlüssel>.glb`).
+pub const EIGENE_MODELLE: &[&str] = &["bauernhof", "lager", "stadtwerke", "reservekraftwerk"];
+
+/// Modelle als Übergang (Variante = Index): Kenney-Kits und eigene Modelle. Leer = immer Quader.
 pub fn legacy_pool(key: &str) -> Vec<String> {
     match key {
+        k if EIGENE_MODELLE.contains(&k) => vec![format!("eigen/{k}")],
         "wohnen_1" => letters(b'a', b'u')
             .map(|c| format!("suburban/building-type-{c}"))
             .collect(),
@@ -346,8 +350,16 @@ mod tests {
         }
 
         #[test]
+        fn own_models_map_to_eigen_kit() {
+            assert_eq!(legacy_model("bauernhof", 0).as_deref(), Some("eigen/bauernhof"));
+            assert_eq!(legacy_model("reservekraftwerk", 0).as_deref(), Some("eigen/reservekraftwerk"));
+            assert_eq!(legacy_model("lager", 1), None);
+            assert_eq!(variant_of_model("stadtwerke", "eigen/stadtwerke"), Some(0));
+        }
+
+        #[test]
         fn new_types_have_no_model() {
-            assert_eq!(legacy_model("bauernhof", 0), None);
+            assert_eq!(legacy_model("klaerwerk", 0), None);
             assert_eq!(legacy_model("wohnen_1", 200), None);
             assert_eq!(variant_of_model("wohnen_1", "commercial/building-a"), None);
         }
@@ -366,7 +378,8 @@ mod tests {
 
         #[test]
         fn types_without_models_have_no_variants() {
-            assert!(new_variants("lager").is_empty());
+            assert!(new_variants("klaerwerk").is_empty());
+            assert_eq!(new_variants("lager"), vec![0]);
             assert_eq!(new_variants("fabrik_metall").len(), 20);
         }
     }

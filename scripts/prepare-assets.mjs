@@ -116,6 +116,20 @@ for (const kit of kits) {
   console.log(`${kit.dest.padEnd(11)} ${String(models.length).padStart(3)} Modelle`);
 }
 
+// Eigene Gebäudemodelle (erzeugt mit dem AiModellCreator): Assets/modelle/<schluessel>.glb.
+// Sie bringen ihre Textur selbst mit und heißen wie der Schlüssel im Gebäudekatalog.
+{
+  const dir = path.join(assetDir, 'modelle');
+  const models = fs.existsSync(dir)
+    ? fs.readdirSync(dir).filter((f) => /^[a-z0-9_]+\.glb$/.test(f)).sort()
+    : [];
+  for (const f of models) total += writeFile(`assets/eigen/${f}`, fs.readFileSync(path.join(dir, f)), true);
+  const license = path.join(dir, 'Lizenz.txt');
+  if (fs.existsSync(license)) writeFile('assets/eigen/Lizenz.txt', fs.readFileSync(license), false);
+  if (models.length) manifest.eigen = models.map((f) => f.replace(/\.glb$/, ''));
+  console.log(`eigen       ${String(models.length).padStart(3)} Modelle`);
+}
+
 // Emotes: Gedankenblasen-Stil (vector_style6) als Spritesheet + Koordinaten.
 {
   const zip = readZip(path.join(assetDir, 'kenney_emotes-pack.zip'));

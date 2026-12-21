@@ -1,0 +1,3 @@
+Eigene Gebäudemodelle der Stadtsimulation.
+Erzeugt mit dem AiModellCreator (Bild zu 3D-Modell, Text zu Bild) aus englischen Beschreibungen.
+Dateiname = Schlüssel im Gebäudekatalog (src/sim/catalog.rs, EIGENE_MODELLE).

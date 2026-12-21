@@ -206,8 +206,9 @@ kann beides dorthin legen:
 - Jeder Gebäudetyp hat einen festen Schlüssel (z. B. `wohnen_2`, `fabrik_chemie`,
   `bauernhof`) mit Größe, Farbe, Baukosten und Funktion (`src/sim/catalog.rs`).
   Der Spielstand speichert nur Schlüssel und Variante, kein Modell.
-- Gebäude ohne Kenney-Modell (Bauernhof, Lager, Stadtwerke) erscheinen als farbiger
-  Quader. `GEBAEUDE_MODELLE=quader` oder `?quader=1` zeigt alle Gebäude als Quader.
+- Bauernhof, Lager, Stadtwerke und Reservekraftwerk haben eigene Modelle
+  (`Assets/modelle/<schlüssel>.glb`, mit eigener Textur). Weitere Gebäude ohne Modell
+  erscheinen als farbiger Quader. `GEBAEUDE_MODELLE=quader` oder `?quader=1` zeigt alle Gebäude als Quader.
 
 **Versorgung**
 - Nahrung: 1/5 der Einwohner sind Bauern, ein Bauer ernährt 5 Einwohner. Die Ernte
@@ -787,6 +788,7 @@ cargo clippy --all-targets      # Hinweise zum Code
 
 ```
 Assets/                      Kenney-Pakete (ZIP), werden beim Bauen entpackt
+Assets/modelle/              eigene Gebäudemodelle (GLB, Dateiname = Katalogschlüssel)
 scripts/prepare-assets.mjs   wählt die benötigten Modelle aus und komprimiert sie
 scripts/upload-ergebnisse.sh täglicher Upload ins Ergebnis-Repository (Cron)
 src/main.rs                  Start, Takt-Thread, Speichern, Export-Zeitplan, Beenden
@@ -838,6 +840,7 @@ Positionen selbst – das hält die Last auf dem Pi und im Netzwerk sehr klein.
 
 - Grafiken: [Kenney](https://kenney.nl) (CC0) – City Kit Suburban/Commercial/Industrial/Roads,
   Car Kit, Train Kit, Mini Characters, Emotes Pack
+- Eigene Gebäudemodelle in `Assets/modelle/`: mit dem AiModellCreator erzeugt
 - [three.js](https://threejs.org) (MIT)
 - Rust-Bibliotheken (MIT bzw. Apache-2.0): axum, tokio, serde, serde_json, flate2,
   chrono, libc, futures-util

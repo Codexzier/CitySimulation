@@ -12,8 +12,12 @@ const EMPTY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC
 const KIT_SCALE = {
   suburban: 1.18, commercial: 1.22, industrial: 1.0, roads: 1, cars: 0.2, trains: 0.42, characters: 0.38,
 };
-const FIT = { suburban: 1.85, commercial: 1.8, industrial: 1.9 };
-const RECENTER = new Set(['suburban', 'commercial', 'industrial']);
+const FIT = { suburban: 1.85, commercial: 1.8, industrial: 1.9, eigen: 1.8 };
+const RECENTER = new Set(['suburban', 'commercial', 'industrial', 'eigen']);
+// Eigene Modelle (AiModellCreator) bringen ihre Textur mit: Material je Modell statt je Kit.
+const OWN_TEXTURE = new Set(['eigen']);
+// Eingangsseite eigener Modelle auf +Z drehen (wie die Kenney-Gebäude); Bauernhof und Stadtwerke zeigen nach -X.
+const FRONT_YAW = { 'eigen/bauernhof': Math.PI / 2, 'eigen/stadtwerke': Math.PI / 2 };
 export const WALK_FRAMES = 4;
 
 export class Assets {
@@ -39,7 +43,7 @@ export class Assets {
     const tick = () => this.onProgress(++done, total);
 
     await Promise.all(kits.map(async (kit) => {
-      this.materials[kit] = await this.makeMaterial(kit);
+      if (!OWN_TEXTURE.has(kit)) this.materials[kit] = await this.makeMaterial(kit);
       tick();
     }));
 
@@ -131,14 +135,19 @@ export class Assets {
     const gltf = await this.loader.loadAsync(`assets/${kit}/${name}.glb`);
     gltf.scene.updateMatrixWorld(true);
     const parts = [];
+    let ownMap = null;
     gltf.scene.traverse((o) => {
       if (!o.isMesh) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!ownMap && m?.map) ownMap = m.map;
       const g = Assets.cleanGeometry(o.geometry.clone());
       g.applyMatrix4(o.matrixWorld);
       parts.push(g);
     });
     if (!parts.length) return;
     const geometry = parts.length === 1 ? parts[0] : mergeGeometries(parts, false);
+    const yaw = FRONT_YAW[`${kit}/${name}`];
+    if (yaw) geometry.rotateY(yaw);
     geometry.computeBoundingBox();
     const bb = geometry.boundingBox;
     const size = new THREE.Vector3();
@@ -149,14 +158,24 @@ export class Assets {
       bb.getCenter(center);
       geometry.translate(-center.x, -bb.min.y, -center.z);
       const fit = FIT[kit] / Math.max(size.x, size.z);
-      if (name.startsWith('building')) scale = Math.min(scale, fit);
+      if (OWN_TEXTURE.has(kit)) scale = fit; // eigene Modelle sind auf etwa 1 Einheit normiert
+      else if (name.startsWith('building')) scale = Math.min(scale, fit);
     }
     geometry.scale(scale, scale, scale);
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     const finalSize = new THREE.Vector3();
     geometry.boundingBox.getSize(finalSize);
-    this.models.set(`${kit}/${name}`, { geometry, material: this.materials[kit], size: finalSize, kit });
+    const material = OWN_TEXTURE.has(kit) ? Assets.ownMaterial(ownMap, `${kit}/${name}`) : this.materials[kit];
+    this.models.set(`${kit}/${name}`, { geometry, material, size: finalSize, kit });
+  }
+
+  // Material eines Modells mit eigener Textur; gleiche Beleuchtung wie die Kenney-Kits.
+  static ownMaterial(map, name) {
+    const mat = new THREE.MeshLambertMaterial(map ? { map } : { color: 0xcccccc });
+    if (map) map.colorSpace = THREE.SRGBColorSpace;
+    mat.name = name;
+    return mat;
   }
 
   async loadCharacter(name) {
