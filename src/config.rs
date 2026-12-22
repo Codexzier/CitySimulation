@@ -1,5 +1,6 @@
 //! Alle Einstellungen kommen aus Umgebungsvariablen (siehe docker-compose.yml).
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 
 pub const HOUR: f64 = 3_600_000.0;
@@ -19,6 +20,10 @@ pub enum ZuzugModus {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub port: u16,
+    /// Adresse, an der der Webserver lauscht (`ADRESSE`). Standard `127.0.0.1`: nur auf
+    /// diesem Rechner erreichbar. Das Docker-Image setzt `0.0.0.0`; wer von außen
+    /// zugreifen darf, regelt dort die Port-Freigabe in `docker-compose.yml`.
+    pub adresse: IpAddr,
     pub stadt_name: String,
     pub daten_verzeichnis: PathBuf,
     /// Ordner mit `client/` (Webseite) und `build/` (Modelle, three.js).
@@ -145,6 +150,7 @@ impl Config {
         };
         Self {
             port: num("PORT", 8080.0, 1.0, 65535.0) as u16,
+            adresse: adresse(&text("ADRESSE", "127.0.0.1")),
             stadt_name: text("STADT_NAME", "Neustadt"),
             daten_verzeichnis: absolute(text("DATEN_VERZEICHNIS", "./data")),
             web_verzeichnis: absolute(text("WEB_VERZEICHNIS", ".")),
@@ -237,6 +243,20 @@ impl Config {
     }
 }
 
+/// Liest die Lauschadresse; `localhost` steht für `127.0.0.1`, Unlesbares ergibt
+/// mit Hinweis ebenfalls `127.0.0.1` (lieber nur lokal als ungewollt im Netz).
+pub fn adresse(raw: &str) -> IpAddr {
+    let lokal = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let t = raw.trim().trim_start_matches('[').trim_end_matches(']');
+    if t.eq_ignore_ascii_case("localhost") {
+        return lokal;
+    }
+    t.parse().unwrap_or_else(|_| {
+        eprintln!("[config] ADRESSE=\"{raw}\" ist keine IP-Adresse, verwende 127.0.0.1");
+        lokal
+    })
+}
+
 fn absolute(p: String) -> PathBuf {
     let path = PathBuf::from(p);
     if path.is_absolute() {
@@ -268,6 +288,7 @@ mod tests {
         fn defaults_follow_the_specifications() {
             let c = cfg(&[]);
             assert_eq!(c.port, 8080);
+            assert_eq!(c.adresse, IpAddr::V4(Ipv4Addr::LOCALHOST));
             assert_eq!(c.stadt_name, "Neustadt");
             assert_eq!(c.start_einwohner, 500);
             assert_eq!(c.zuzug_modus, ZuzugModus::Aus);
@@ -394,6 +415,33 @@ mod tests {
             assert!(!cfg(&[("GEBAEUDE_MODELLE", "Quader")]).kenney_modelle);
             assert!(cfg(&[("GEBAEUDE_MODELLE", "kenney")]).kenney_modelle);
             assert!(cfg(&[("GEBAEUDE_MODELLE", "lego")]).kenney_modelle);
+        }
+    }
+
+    mod adresse {
+        use super::*;
+        use std::net::Ipv6Addr;
+
+        #[test]
+        fn accepts_ipv4_ipv6_and_localhost() {
+            assert_eq!(adresse("0.0.0.0"), IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+            assert_eq!(
+                adresse(" 192.168.1.20 "),
+                "192.168.1.20".parse::<IpAddr>().unwrap()
+            );
+            assert_eq!(adresse("::1"), IpAddr::V6(Ipv6Addr::LOCALHOST));
+            assert_eq!(adresse("[::]"), IpAddr::V6(Ipv6Addr::UNSPECIFIED));
+            assert_eq!(adresse("LocalHost"), IpAddr::V4(Ipv4Addr::LOCALHOST));
+        }
+
+        #[test]
+        fn invalid_text_stays_local() {
+            assert_eq!(adresse("mein-pc"), IpAddr::V4(Ipv4Addr::LOCALHOST));
+            assert_eq!(adresse("300.1.1.1"), IpAddr::V4(Ipv4Addr::LOCALHOST));
+            assert_eq!(
+                cfg(&[("ADRESSE", "  ")]).adresse,
+                IpAddr::V4(Ipv4Addr::LOCALHOST)
+            );
         }
     }
 }

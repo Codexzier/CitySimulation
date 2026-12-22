@@ -12,7 +12,7 @@ use citysimulation::server::privileges::drop_privileges;
 use citysimulation::server::settings::{Einstellungen, RamBereich};
 use citysimulation::server::storage::load_startup;
 use citysimulation::server::ticker::process_cpu_us;
-use citysimulation::server::web::StaticFiles;
+use citysimulation::server::web::{local_target, missing_web_files, reachable_url, StaticFiles};
 use citysimulation::server::welt::{thread_cpu_us, Takt, Welt};
 use citysimulation::sim::{Simulation, SystemClock};
 use std::io::{Read, Write};
@@ -31,7 +31,7 @@ fn now_ms() -> i64 {
 fn main() {
     let cfg = Config::from_env();
     if std::env::args().any(|a| a == "--healthcheck") {
-        std::process::exit(healthcheck(cfg.port));
+        std::process::exit(healthcheck(cfg.adresse, cfg.port));
     }
     drop_privileges(
         &cfg.daten_verzeichnis,
@@ -75,20 +75,23 @@ async fn run(cfg: Config) {
     let ticker = spawn_ticker(welt.clone(), stop.clone());
     spawn_export_schedule(welt.clone(), &cfg.export_zeit);
 
+    for hinweis in missing_web_files(&cfg.web_verzeichnis) {
+        eprintln!("[web] {hinweis}");
+    }
     let state = AppState::new(StaticFiles::new(&cfg.web_verzeichnis), welt.clone());
-    let addr = std::net::SocketAddr::from(([0, 0, 0, 0], cfg.port));
+    let addr = std::net::SocketAddr::new(cfg.adresse, cfg.port);
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("[http] Port {} nicht verfügbar: {e}", cfg.port);
+            eprintln!("[http] {addr} nicht verfügbar: {e} (anderen Port mit PORT=… wählen)");
             std::process::exit(1);
         }
     };
     let e = welt.einstellungen();
     log(&format!(
-        "[http] {} Stadt/Städte auf http://localhost:{} (CPU-Grenze {} % von {} Kernen, Speichern alle {} min)",
+        "[http] {} Stadt/Städte auf {} (CPU-Grenze {} % von {} Kernen, Speichern alle {} min)",
         welt.anzahl(),
-        cfg.port,
+        reachable_url(addr),
         e.cpu_prozent,
         cfg.cpu_kerne,
         e.speicher_minuten
@@ -193,8 +196,8 @@ async fn shutdown_signal() -> &'static str {
 }
 
 /// Fragt `/api/status` ab; 0 = gesund, 1 = nicht erreichbar.
-fn healthcheck(port: u16) -> i32 {
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+fn healthcheck(adresse: std::net::IpAddr, port: u16) -> i32 {
+    let addr = std::net::SocketAddr::new(local_target(adresse), port);
     let Ok(mut s) = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5)) else {
         return 1;
     };

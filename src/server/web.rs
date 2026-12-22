@@ -3,6 +3,7 @@
 use axum::body::Body;
 use axum::http::{header, HeaderMap, HeaderValue, Response, StatusCode};
 use chrono::{DateTime, TimeZone, Utc};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -156,9 +157,143 @@ impl StaticFiles {
     }
 }
 
+/// Hinweise, wenn Webseite oder vorbereitete Modelle fehlen (sonst bleibt der Browser
+/// leer). Leer, wenn alles da ist.
+pub fn missing_web_files(web_root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if !web_root.join("client/index.html").is_file() {
+        out.push(format!(
+            "client/index.html fehlt in {} – im Projektordner starten oder WEB_VERZEICHNIS setzen",
+            web_root.display()
+        ));
+    }
+    if !web_root
+        .join("build/vendor/three/build/three.module.min.js")
+        .is_file()
+    {
+        out.push(format!(
+            "three.js und Modelle fehlen in {} – einmalig „npm ci“ und „npm run prepare-assets“ ausführen",
+            web_root.join("build").display()
+        ));
+    }
+    out
+}
+
+/// Ziel für Abfragen auf diesem Rechner: Lauscht der Server auf allen Adressen
+/// (`0.0.0.0` oder `::`), ist er über die Loopback-Adresse erreichbar.
+pub fn local_target(adresse: IpAddr) -> IpAddr {
+    match adresse {
+        IpAddr::V4(a) if a.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(a) if a.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        a => a,
+    }
+}
+
+/// Adresse für die Startmeldung, z. B. `http://127.0.0.1:8080`. Lauscht der Server auf
+/// allen Adressen (im Docker-Container immer), steht das dabei; wer ihn dann von außen
+/// erreicht, entscheidet die Port-Freigabe.
+pub fn reachable_url(addr: SocketAddr) -> String {
+    let url = format!(
+        "http://{}",
+        SocketAddr::new(local_target(addr.ip()), addr.port())
+    );
+    if addr.ip().is_unspecified() {
+        format!("{url} (lauscht auf allen Adressen)")
+    } else {
+        url
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod missing_web_files_fn {
+        use super::*;
+
+        fn temp_root(name: &str) -> PathBuf {
+            let dir =
+                std::env::temp_dir().join(format!("citysim-web-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        }
+
+        #[test]
+        fn complete_folder_has_no_hints() {
+            let root = temp_root("ok");
+            std::fs::create_dir_all(root.join("client")).unwrap();
+            std::fs::write(root.join("client/index.html"), "<html>").unwrap();
+            std::fs::create_dir_all(root.join("build/vendor/three/build")).unwrap();
+            std::fs::write(
+                root.join("build/vendor/three/build/three.module.min.js"),
+                "",
+            )
+            .unwrap();
+            assert!(missing_web_files(&root).is_empty());
+            let _ = std::fs::remove_dir_all(&root);
+        }
+
+        #[test]
+        fn empty_folder_names_page_and_models() {
+            let root = temp_root("leer");
+            let hints = missing_web_files(&root);
+            assert_eq!(hints.len(), 2);
+            assert!(hints[0].contains("client/index.html"));
+            assert!(hints[1].contains("npm run prepare-assets"));
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    mod local_target_fn {
+        use super::*;
+
+        #[test]
+        fn unspecified_becomes_loopback() {
+            assert_eq!(
+                local_target(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+                IpAddr::V4(Ipv4Addr::LOCALHOST)
+            );
+            assert_eq!(
+                local_target(IpAddr::V6(Ipv6Addr::UNSPECIFIED)),
+                IpAddr::V6(Ipv6Addr::LOCALHOST)
+            );
+        }
+
+        #[test]
+        fn concrete_address_stays() {
+            let lan: IpAddr = "192.168.1.20".parse().unwrap();
+            assert_eq!(local_target(lan), lan);
+            assert_eq!(
+                local_target(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+                IpAddr::V4(Ipv4Addr::LOCALHOST)
+            );
+        }
+    }
+
+    mod reachable_url_fn {
+        use super::*;
+
+        #[test]
+        fn local_address_is_shown_as_is() {
+            assert_eq!(
+                reachable_url("127.0.0.1:8080".parse().unwrap()),
+                "http://127.0.0.1:8080"
+            );
+            assert_eq!(
+                reachable_url("[::1]:9000".parse().unwrap()),
+                "http://[::1]:9000"
+            );
+        }
+
+        #[test]
+        fn all_addresses_mention_the_network() {
+            assert_eq!(
+                reachable_url("0.0.0.0:8080".parse().unwrap()),
+                "http://127.0.0.1:8080 (lauscht auf allen Adressen)"
+            );
+        }
+    }
 
     mod safe_relative_fn {
         use super::*;

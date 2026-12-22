@@ -1,5 +1,11 @@
 # Stadtsimulation – Start:  docker compose up -d --build
 # Danach im Browser öffnen: http://<IP-des-Raspberry-Pi>:8080
+#
+# Am PC (x86-64) nur lokal: einmalig eine Datei .env neben dieser Datei anlegen mit
+#   ADRESSE=127.0.0.1      # nur von diesem Rechner erreichbar (http://localhost:8080)
+#   DOCKER_CPUS=<Kerne>    # z. B. Ausgabe von „nproc“
+#   DOCKER_RAM=2g          # Obergrenze des Arbeitsspeicher-Reglers
+# Ohne .env gelten die Werte für den Raspberry Pi 3 (alle Adressen, 4 Kerne, 256 MB).
 services:
   stadt:
     build: .
@@ -7,14 +13,16 @@ services:
     container_name: citysimulation
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      # ADRESSE leer/0.0.0.0 = im ganzen Netz (Pi), 127.0.0.1 = nur dieser Rechner (PC)
+      - "${ADRESSE:-0.0.0.0}:${PORT:-8080}:8080"
     volumes:
       - ./data:/data            # Spielstand und tägliche Export-Dateien
-    # Docker darf alle 4 Kerne nutzen; die Grenze (10–90 %) stellst du auf der
+    # Docker darf alle Kerne nutzen (Pi 3: 4); die Grenze (10–90 %) stellst du auf der
     # Einrichtungsseite ein, die Simulation drosselt sich selbst.
-    cpus: "4.0"
+    # Höchstens so viele Kerne, wie der Rechner hat, sonst startet der Container nicht.
+    cpus: "${DOCKER_CPUS:-4.0}"
     # Obergrenze für den Arbeitsspeicher-Regler der Einrichtungsseite (Rust-Server ~30 MB).
-    mem_limit: 256m
+    mem_limit: "${DOCKER_RAM:-256m}"
     environment:
       TZ: "Europe/Berlin"
 

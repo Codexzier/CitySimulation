@@ -31,7 +31,10 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --no-create-home --shell /usr/sbin/nologin stadt
 # Der Server startet als root, macht /data beschreibbar und läuft dann als „stadt“.
+# Im Container lauscht er auf allen Adressen; wer ihn erreicht, regelt die
+# Port-Freigabe in docker-compose.yml (ADRESSE in .env, z. B. 127.0.0.1 am PC).
 ENV PORT=8080 \
+    ADRESSE=0.0.0.0 \
     DATEN_VERZEICHNIS=/data \
     WEB_VERZEICHNIS=/app \
     LAUFZEIT_BENUTZER=stadt

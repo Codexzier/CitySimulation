@@ -1,8 +1,9 @@
 # CitySimulation
 
 Eine dauerhaft laufende Stadtsimulation mit den Kenney-Assets. Sie läuft in einem
-Docker-Container auf einem Raspberry Pi 3 (1 GB RAM, ohne Desktop) oder schneller und wird
-im Browser angezeigt. Simulation und Webserver sind ein einzelnes, sparsames
+Docker-Container auf einem Raspberry Pi 3 (1 GB RAM, ohne Desktop) oder schneller, auch auf
+einem PC mit x86-64 ([Schnellstart auf dem PC](#schnellstart-auf-dem-pc-x86-64-nur-lokal)),
+und wird im Browser angezeigt. Simulation und Webserver sind ein einzelnes, sparsames
 Rust-Programm; die Ansicht im Browser ist JavaScript mit three.js.
 
 > Die erste Fassung mit Node.js-Server liegt im Branch `FirstSimulation`.
@@ -119,6 +120,72 @@ kann beides dorthin legen:
 - Docker-Daten: in `/etc/docker/daemon.json` `{ "data-root": "/mnt/usb/docker" }`
   eintragen und Docker neu starten (`sudo systemctl restart docker`). Vorhandene Images
   müssen danach neu gebaut oder geladen werden.
+
+## Schnellstart auf dem PC (x86-64, nur lokal)
+
+Auf einem Linux-PC läuft die Simulation wie auf dem Pi, nur ohne Swap und ohne Bauen auf
+einem zweiten Rechner. Sie ist dort nur von diesem Rechner aus erreichbar
+(`http://localhost:8080`), nicht im Heimnetz. Die TFT-Anzeige startet am PC nicht.
+
+### Ohne Docker
+
+1. Einmalig Git, Node.js (18 oder neuer) und den C-Compiler installieren, danach Rust:
+   ```bash
+   sudo apt install git nodejs npm build-essential curl
+   curl --proto '=https' -sSf https://sh.rustup.rs | sh
+   ```
+   Danach ein neues Terminal öffnen.
+2. Projekt holen:
+   ```bash
+   git clone https://github.com/Codexzier/CitySimulation.git
+   cd CitySimulation
+   git checkout NextSimulation
+   ```
+3. Starten:
+   ```bash
+   ./scripts/start-lokal.sh
+   ```
+   Das Skript holt beim ersten Mal three.js, packt die Modelle aus und übersetzt das
+   Programm (einige Minuten). Danach startet es in Sekunden.
+4. Im Browser `http://localhost:8080` öffnen. Es erscheint die
+   [Einrichtungsseite](#einrichtungsseite); die Städte starten mit „Städte gründen“.
+5. Beenden mit Strg+C im Terminal. Vorher werden alle Städte gespeichert
+   (`./data/spielstaende/`), beim nächsten Start laufen sie weiter.
+
+Anderer Port: `PORT=8090 ./scripts/start-lokal.sh`. Alle Einstellungen aus der
+[Tabelle](#einstellungen-docker-composeyml) gehen auf dieselbe Weise.
+
+### Mit Docker
+
+1. Einmalig Docker mit dem Compose-Plugin installieren und den eigenen Benutzer
+   freischalten (danach ab- und wieder anmelden):
+   ```bash
+   curl -fsSL https://get.docker.com | sh
+   sudo usermod -aG docker $USER
+   ```
+2. Projekt holen wie oben in Schritt 2.
+3. Im Projektordner einmalig die Datei `.env` für den PC anlegen:
+   ```bash
+   cat > .env <<EOF
+   ADRESSE=127.0.0.1
+   DOCKER_CPUS=$(nproc)
+   DOCKER_RAM=2g
+   EOF
+   ```
+   `ADRESSE=127.0.0.1` gibt den Port nur für diesen Rechner frei, `DOCKER_CPUS` erlaubt
+   alle Kerne (die eigentliche Grenze stellst du auf der Einrichtungsseite ein),
+   `DOCKER_RAM` ist die Obergrenze für den Arbeitsspeicher-Regler. Ohne `.env` gelten die
+   Werte für den Pi (im ganzen Netz, 4 Kerne, 256 MB).
+4. Bauen und starten:
+   ```bash
+   docker compose up -d --build
+   ```
+5. Im Browser `http://localhost:8080` öffnen.
+6. Stoppen mit `docker compose down` (speichert vorher), Ausgaben ansehen mit
+   `docker compose logs -f`.
+
+Die Dateien in `./data` gehören danach dem Benutzer im Container; zum Löschen
+`sudo rm -rf data`. Anderer Port: `PORT=8090` in `.env`.
 
 ## Was die Simulation macht
 
@@ -513,7 +580,10 @@ Die Umgebungsvariablen sind nur die Vorbelegung; die Seite speichert ihre Werte 
 | `FORSCHUNG_AUTO_WAHL_TAGE` | `3` | ohne Wahl nimmt die Stadt nach so vielen Tagen die günstigste Stufe (0 = nie) |
 | `FORSCHUNG_SCHLUESSEL` | leer | gesetzt: Forschung lässt sich nur mit diesem Schlüssel wählen |
 | `SEED` | zufällig | feste Zufallszahl für eine reproduzierbare Karte und reproduzierbares Wetter |
-| `PORT` | `8080` | Port des Webservers |
+| `PORT` | `8080` | Port des Webservers (mit Docker: in `.env` der Port am Rechner) |
+| `ADRESSE` | `127.0.0.1` | Adresse, an der der Server lauscht: `127.0.0.1` = nur dieser Rechner, `0.0.0.0` = auch im Netz. Das Docker-Image lauscht immer auf `0.0.0.0`; dort steuert `ADRESSE` in `.env` die Port-Freigabe (ohne Angabe `0.0.0.0`) |
+| `DOCKER_CPUS` | `4.0` | nur in `.env`: Kerne für den Container (höchstens so viele, wie der Rechner hat) |
+| `DOCKER_RAM` | `256m` | nur in `.env`: Speichergrenze des Containers, Obergrenze des Arbeitsspeicher-Reglers |
 | `DATEN_VERZEICHNIS` | `./data` | Spielstand und Export |
 | `WEB_VERZEICHNIS` | `.` | Ordner mit `client/` und `build/` |
 
@@ -756,15 +826,19 @@ ab und pusht sie in ein Ergebnis-Repository – die Webseite dafür entsteht sep
 
 ## Entwicklung ohne Docker
 
-Benötigt Rust (über [rustup](https://rustup.rs)) und einmalig Node.js 20 oder neuer, um
-three.js und die Modelle vorzubereiten.
+Benötigt Rust (über [rustup](https://rustup.rs)) und einmalig Node.js 18 oder neuer, um
+three.js und die Modelle vorzubereiten. `./scripts/start-lokal.sh` erledigt alle Schritte;
+einzeln:
 
 ```bash
 npm install                     # three.js
 npm run prepare-assets          # Modelle aus Assets/*.zip nach build/ entpacken
-cargo run --release             # http://localhost:8080
+cargo run --release             # http://localhost:8080 (nur dieser Rechner)
 ZEITRAFFER=120 cargo run --release   # schneller Durchlauf (1 Tag ≈ 12 Minuten)
+ADRESSE=0.0.0.0 cargo run --release  # auch im Heimnetz erreichbar
 ```
+
+Fehlen `client/` oder `build/` im Startordner, nennt der Server das beim Start.
 
 ### Tests
 
@@ -791,6 +865,7 @@ Assets/                      Kenney-Pakete (ZIP), werden beim Bauen entpackt
 Assets/modelle/              eigene Gebäudemodelle (GLB, Dateiname = Katalogschlüssel)
 scripts/prepare-assets.mjs   wählt die benötigten Modelle aus und komprimiert sie
 scripts/upload-ergebnisse.sh täglicher Upload ins Ergebnis-Repository (Cron)
+scripts/start-lokal.sh       Start ohne Docker (z. B. PC): three.js, Modelle, cargo run
 src/main.rs                  Start, Takt-Thread, Speichern, Export-Zeitplan, Beenden
 src/server/welt.rs           alle Städte, gemeinsamer Takt, Speichern mit Pause bei Fehlern
 src/server/storage.rs        Spielstand v4 mit 10 Sicherungen, Migration aus v3
