@@ -31,7 +31,7 @@ use axum::Router;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub const VERSION: &str = "1.2";
+pub const VERSION: &str = "1.3";
 const PREFIX: &str = "/api/v1";
 
 /// Endpunkte (Pfad unter /api/v1, Kurzbeschreibung) – Quelle für `/api/v1` und OpenAPI.
@@ -749,9 +749,19 @@ pub fn translate(sim: &Simulation, events: &[Event], real_now: i64) -> Vec<Bytes
                 None => continue,
             },
             Event::Demolish { id } => json_frame("abriss", &json!({ "id": id })),
-            Event::Roads { .. } => {
-                json_frame("strassen", &json!({ "raster": karte(sim)["raster"] }))
-            }
+            Event::Roads { .. } => json_frame(
+                "strassen",
+                &json!({ "groesse": sim.world.size, "raster": karte(sim)["raster"] }),
+            ),
+            Event::Karte { groesse, bloecke } => json_frame(
+                "strassen",
+                &json!({
+                    "groesse": groesse,
+                    "bloecke": bloecke,
+                    "gewachsen": true,
+                    "raster": karte(sim)["raster"],
+                }),
+            ),
             Event::Line { .. } => json_frame(
                 "verkehr",
                 &json!({ "neu_laden": format!("{PREFIX}/staedte/…/verkehr") }),
@@ -867,7 +877,7 @@ fn felder(p: &str) -> (&'static str, &'static str) {
         ),
         "/staedte/{id}/personen/{pid}" => ("Lebenslauf: Name, Alter, Familie, Freunde, Gedankenverlauf, Arbeit, Wohnung", ""),
         "/staedte/{id}/strom" => (
-            "Ereignisse: gebaeude (wie /gebaeude), abriss {id}, figur {id, typ, punkte[], t0, dauer, verkehrsmittel}, figur_weg {id}, emote {ziel, id, emote, dauer}, wetter, uhr, meldung {text, kategorie}, strassen {raster}, verkehr (neu laden)",
+            "Ereignisse: gebaeude (wie /gebaeude), abriss {id}, figur {id, typ, punkte[], t0, dauer, verkehrsmittel}, figur_weg {id}, emote {ziel, id, emote, dauer}, wetter, uhr, meldung {text, kategorie}, strassen {groesse, raster; nach dem Wachsen der Karte zusätzlich bloecke, gewachsen: true}, verkehr (neu laden)",
             "Server-Sent Events. Position einer Figur selbst aus t0, dauer und punkte berechnen. Nach einem Abbruch neu verbinden und den Grundstand neu laden.",
         ),
         _ => ("", ""),
@@ -1191,6 +1201,34 @@ mod tests {
                 names(&translate(&s, &events, 0)),
                 ["figur_weg", "abriss", "meldung", "gebaeude", "emote"]
             );
+        }
+
+        #[test]
+        fn a_grown_map_reports_its_new_size_in_strassen() {
+            let mut s = sim(3);
+            s.grow_map().unwrap();
+            let events = vec![
+                Event::Karte {
+                    groesse: s.world.size,
+                    bloecke: s.blocks,
+                },
+                Event::Roads {
+                    roads: s.world.road_string(),
+                },
+            ];
+            let frames = translate(&s, &events, 0);
+            assert_eq!(names(&frames), ["strassen", "strassen"]);
+            let data = |f: &Bytes| -> Value {
+                let text = String::from_utf8(f.to_vec()).unwrap();
+                let line = text.lines().find(|l| l.starts_with("data: ")).unwrap();
+                serde_json::from_str(line.trim_start_matches("data: ")).unwrap()
+            };
+            let grown = data(&frames[0]);
+            assert_eq!(grown["groesse"], s.world.size);
+            assert_eq!(grown["bloecke"], 12);
+            assert_eq!(grown["gewachsen"], true);
+            assert_eq!(grown["raster"].as_array().unwrap().len(), s.world.size);
+            assert_eq!(data(&frames[1])["groesse"], s.world.size);
         }
 
         #[test]

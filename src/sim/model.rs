@@ -662,6 +662,9 @@ pub enum Event {
     Demolish { id: u32 },
     #[serde(rename = "roads")]
     Roads { roads: String },
+    /// Die Karte ist gewachsen (B17b): Browser laden die Stadt neu
+    #[serde(rename = "karte")]
+    Karte { groesse: usize, bloecke: usize },
     #[serde(rename = "line")]
     Line {
         lines: serde_json::Value,

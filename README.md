@@ -535,6 +535,11 @@ mehrere Städte über die Einrichtungsseite laufen.
   abzüglich 100 MB Reserve, höchstens `mem_limit`. Daraus folgt die Höchstzahl an Einwohnern
   (etwa 5 KB je Einwohner nach 30 MB Grundbedarf, immer geteilt durch 8 Städte, bei einer
   Obergrenze von 9 durch 9; eine neue Folgestadt senkt die Grenze der anderen also nicht).
+  Ist die Karte einer Stadt voll (in den Wohn- oder Industrievierteln weniger als 5 % der
+  Grundstücke frei) und die Höchstzahl noch nicht erreicht, wächst sie beim Tagesabschluss
+  um einen Ring von einem Block je Seite (10 → 12 → 14 … bis 50 × 50 Blöcke). Alles
+  Bestehende bleibt an seinem Platz, die sechs Viertel reichen weiter nach außen, die
+  Ringbahn rückt an den neuen Rand, und offene Browser laden die Stadt neu.
 - **Speichern:** Intervall 1–240 Minuten, Liste der letzten 10 Stände mit Datum, Tag und
   Einwohnern; „Laden“ speichert vorher den aktuellen Stand. „Alle Städte beenden und neu
   gründen“ speichert ebenfalls vorher. Nach einem Speicherfehler steht oben „Fortsetzen“.
@@ -588,7 +593,7 @@ Die Umgebungsvariablen sind nur die Vorbelegung; die Seite speichert ihre Werte 
 | `SPEICHER_MINUTEN` | `60` | Speicherintervall (1–240; 0 wird 1, 241 wird 240) |
 | `ARBEITSSPEICHER_MB` | Mitte des Bereichs | Vorbelegung der Speichergrenze |
 | `STADT_NAME` | `Neustadt` | Vorbelegung für den Namen der ersten Stadt |
-| `STADT_BLOECKE` | `10` | Vorbelegung Kartengröße in Blöcken je Seite (6–16) |
+| `STADT_BLOECKE` | `10` | Vorbelegung Kartengröße in Blöcken je Seite (6–16); eine volle Stadt wächst darüber hinaus |
 | `START_EINWOHNER` | `500` | Vorbelegung Startbürger in Haushalten (50–2000) |
 | `CPU_LIMIT_PROZENT` | `30` | Vorbelegung CPU-Grenze aller Städte (Einrichtungsseite 10–90 %) |
 | `CLIENT_LIMIT_PROZENT` | `30` | Leistungsbudget der Darstellung im Browser |
@@ -917,6 +922,7 @@ src/server/ticker.rs         Takt und Leistungswächter
 src/server/export.rs         täglicher JSON-/SVG-Export
 src/server/web.rs            Ausliefern von client/ und build/
 src/sim/world.rs             Karte: Blöcke, Grundstücke, Viertel, Straßenbau
+src/sim/expansion.rs         Stadterweiterung: volle Karte wächst um einen Ring von Blöcken
 src/sim/population.rs        Zuzug, Wohnungssuche für Haushalte, Häuser, Umzüge, Tod
 src/sim/routine.rs           Tagesablauf und Wege
 src/sim/transit.rs, tram.rs  Ringbahn, Straßenbahnplanung (A* mit Abrisskosten), Fahrpläne

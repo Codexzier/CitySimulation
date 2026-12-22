@@ -12,6 +12,7 @@ pub mod disaster;
 pub mod economy;
 pub mod emotes;
 pub mod environment;
+pub mod expansion;
 pub mod hourly;
 pub mod life;
 pub mod migration;
@@ -145,6 +146,8 @@ pub struct Simulation {
     pub(crate) cycle_hour_ms: f64,
     pub(crate) next_cycle_hour_at: f64,
     pub(crate) last_death_check: f64,
+    /// Tagesabschluss hat eine volle Karte gemeldet: am Ende des Takts wachsen (B17b)
+    pub(crate) karte_wachsen: bool,
 }
 
 impl Simulation {
@@ -217,6 +220,7 @@ impl Simulation {
             cycle_hour_ms: 0.0,
             next_cycle_hour_at: 0.0,
             last_death_check: 0.0,
+            karte_wachsen: false,
             cfg,
             clock,
             log,
@@ -416,6 +420,11 @@ impl Simulation {
         }
         self.environment(dt_sim);
         self.random_emotes(dt_sim);
+        if std::mem::take(&mut self.karte_wachsen) {
+            if let Err(e) = self.grow_map() {
+                (self.log)(&format!("[sim] Karte konnte nicht wachsen: {e}"));
+            }
+        }
     }
 
     fn handle(&mut self, rid: u32, a: Action) {

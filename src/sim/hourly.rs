@@ -294,6 +294,10 @@ impl Simulation {
         while self.history.tage.len() > self.cfg.historie_tage {
             self.history.tage.remove(0);
         }
+        // Stadterweiterung erst am Ende des Takts (Laden setzt die Stundenuhren neu)
+        if self.map_should_grow() {
+            self.karte_wachsen = true;
+        }
         self.emit(Event::Hist {
             stunde: None,
             tag: Some(Box::new(day)),

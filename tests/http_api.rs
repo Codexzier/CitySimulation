@@ -712,7 +712,7 @@ async fn api_v1_is_read_only_with_open_cors() {
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
     let v = json(res).await;
-    assert_eq!(v["version"], "1.2");
+    assert_eq!(v["version"], "1.3");
     assert!(v["serverzeit"].as_i64().unwrap() > 0);
     assert_eq!(v["endpunkte"].as_array().unwrap().len(), 12);
     let res = post(&a, "/api/v1/staedte", "{}").await;

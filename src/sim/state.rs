@@ -152,13 +152,13 @@ impl Simulation {
     }
 
     pub(crate) fn restore(&mut self, s: SavedState) -> Result<(), String> {
-        if !(6..=16).contains(&s.blocks) {
+        if !(6..=super::expansion::KARTE_MAX_BLOECKE).contains(&s.blocks) {
             return Err(format!("ungültige Kartengröße {}", s.blocks));
         }
         if s.blocks != self.cfg.stadt_bloecke {
             (self.log)(&format!(
-                "[sim] STADT_BLOECKE={} ignoriert – gespeicherte Stadt hat {} Blöcke",
-                self.cfg.stadt_bloecke, s.blocks
+                "[sim] Karte mit {} Blöcken geladen (STADT_BLOECKE={} gilt nur für eine neue Stadt)",
+                s.blocks, self.cfg.stadt_bloecke
             ));
         }
         self.seed = s.seed;

@@ -244,6 +244,8 @@ function onDelta(msg) {
       case 'ende': ending.load(); break;
       case 'tempo': applyTempo(ev.tempo); break;
       case 'figuren': agents.setAgents(ev.agents); break;
+      // Karte gewachsen: Stadt mit der neuen Größe neu laden
+      case 'karte': reconnect(); return;
       default: break;
     }
   }
@@ -278,8 +280,15 @@ async function checkCityGone() {
   setTimeout(() => { checking = false; }, 5000);
 }
 
+let source = null;
+function reconnect() {
+  source?.close();
+  connect();
+}
+
 function connect() {
   const es = new EventSource('events');
+  source = es;
   es.addEventListener('init', (e) => { onInit(JSON.parse(e.data)); loadCities(); });
   es.addEventListener('pause', (e) => ui.pause(JSON.parse(e.data)));
   es.addEventListener('d', (e) => onDelta(JSON.parse(e.data)));
