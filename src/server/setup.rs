@@ -7,7 +7,7 @@
 use crate::server::http::{send_json, to_json, AppState};
 use crate::server::settings::{einwohner_fuer, Aenderung, GRUND_MB, KB_JE_EINWOHNER};
 use crate::server::storage::list_saves;
-use crate::sim::economy::System;
+use crate::sim::economy::SYSTEME;
 use crate::sim::steering::FORSCHUNGSWAHLEN;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
@@ -40,15 +40,10 @@ pub fn setup_view(st: &AppState) -> Value {
     let gegruendet = welt.gegruendet();
     let kennwort = welt.cfg.admin_kennwort.is_some();
     let staedte = welt.infos();
-    let wirtschaften: Vec<Value> = [
-        System::Kapitalismus,
-        System::Planwirtschaft,
-        System::Kommunismus,
-        System::Grundeinkommen,
-    ]
-    .iter()
-    .map(|s| json!({ "key": s.key(), "name": s.name() }))
-    .collect();
+    let wirtschaften: Vec<Value> = SYSTEME
+        .iter()
+        .map(|s| json!({ "key": s.key(), "name": s.name() }))
+        .collect();
     let forschungswahlen: Vec<Value> = FORSCHUNGSWAHLEN
         .iter()
         .map(|w| json!({ "key": w.key(), "name": w.name() }))

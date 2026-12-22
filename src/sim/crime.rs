@@ -144,6 +144,9 @@ pub struct Akte {
     pub dienst_bis: f64,
     #[serde(default)]
     pub opfer_bis: f64,
+    /// Anarchie: aus dem Kollektiv ausgeschlossen bis (B11)
+    #[serde(default, skip_serializing_if = "crate::sim::model::is_zero")]
+    pub ausschluss_bis: f64,
 }
 
 /// Noch nicht aufgeklärte Tat.
@@ -293,6 +296,10 @@ impl Simulation {
     // ------------------------------------------------------------------ Lage
     /// Polizeiversorgung 0–1 (Wachen × 1.500 Einwohner, nach Besetzung).
     pub fn police_coverage(&self) -> f64 {
+        // Anarchie: Nachbarschaftswache aus Freiwilligen mit halber Wirkung (B11)
+        if self.is_anarchy() {
+            return super::anarchy::WACHE;
+        }
         let pop = self.residents.len() as f64;
         if pop <= 0.0 {
             return 1.0;
@@ -350,6 +357,9 @@ impl Simulation {
             h -= 15.0;
         } else if a.dienst_bis > now {
             h -= 5.0;
+        }
+        if a.ausschluss_bis > now {
+            h -= super::anarchy::AUSSCHLUSS_GLUECK;
         }
         h
     }
@@ -424,10 +434,12 @@ impl Simulation {
         let job = r.job.and_then(|j| self.buildings.get(&j));
         let median = self.economy.median.max(1.0);
         let mut out = Vec::new();
+        // Anarchie: in Spannungen mehr Taten
+        let lage = self.anarchy_crime_factor();
         let mut add = |art: Delikt, motiv: f64| {
             out.push(Versuchung {
                 art,
-                motiv: motiv * rueckfall,
+                motiv: motiv * rueckfall * lage,
                 schwelle: treue + self.fear(art, polizei, gericht),
             });
         };
@@ -519,6 +531,7 @@ impl Simulation {
                 || a.haft_bis > now
                 || a.dienst_bis > now
                 || a.opfer_bis > now
+                || a.ausschluss_bis > now
                 || a.taten > 0
         });
         let lebend: Vec<u32> = self.crime.akten.keys().copied().collect();
@@ -538,7 +551,8 @@ impl Simulation {
 
     /// Polizeiwachen als Pflichtaufgabe: eine je 1.500 Einwohner (ab 50 Einwohnern).
     pub(crate) fn plan_police(&mut self) {
-        if self.residents.len() < 50 {
+        // Anarchie: keine Polizeiwache als Pflichtbau
+        if self.residents.len() < 50 || self.is_anarchy() {
             return;
         }
         let soll = (self.residents.len() as f64 / POLIZEI_EINWOHNER).ceil() as usize;
@@ -750,6 +764,24 @@ impl Simulation {
         let name = format!("{} {}", r.vn, r.nn);
         let einkommen = f64::from(r.einkommen);
         let wie = if spaet { "aufgeklärt" } else { "entdeckt" };
+        if self.is_anarchy() {
+            // keine Gesetze und kein Gefängnis: Ausschluss aus dem Kollektiv (R3)
+            let tage = super::anarchy::AUSSCHLUSS_TAGE;
+            let a = self.crime.akten.entry(rid).or_default();
+            a.ausschluss_bis = now + tage * DAY;
+            a.strafen += 1;
+            self.push_entry(
+                Kat::Kriminalitaet,
+                format!(
+                    "{} in {} {wie}: {name} wird für {tage} Tage aus dem Kollektiv ausgeschlossen",
+                    art.name(),
+                    DISTRICTS[d].name
+                ),
+                Some(rid),
+                None,
+            );
+            return;
+        }
         if !self.has_court() {
             // Ermahnung wirkt schwächer als eine Strafe
             self.set_resident(rid, |r| {

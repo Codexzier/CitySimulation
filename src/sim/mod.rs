@@ -4,6 +4,7 @@
 //! Bevölkerung, Arbeit, Tagesablauf/Wege, Gedanken, Umwelt, Stundentakt,
 //! Straßenbahnbau, Statistik, Browser-Ansicht und Spielstand.
 
+pub mod anarchy;
 pub mod calendar;
 pub mod catalog;
 pub mod crime;

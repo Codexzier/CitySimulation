@@ -240,10 +240,11 @@ impl Simulation {
         self.research.wahl.unwrap_or(self.cfg.forschungswahl)
     }
 
-    /// Wer jetzt wirklich wählt: ohne Bürgermeister (kein Stadtrat, unter 20 Einwohnern)
-    /// die Einwohner.
+    /// Wer jetzt wirklich wählt: in der Anarchie immer die Einwohner (B11), ohne
+    /// Bürgermeister (kein Stadtrat, unter 20 Einwohnern) ebenfalls.
     pub fn wer_waehlt(&self) -> Forschungswahl {
         match self.forschungswahl() {
+            _ if self.is_anarchy() => Forschungswahl::Einwohner,
             Forschungswahl::Hand => Forschungswahl::Hand,
             Forschungswahl::Buergermeister if self.mayor().is_some() => {
                 Forschungswahl::Buergermeister
@@ -636,6 +637,16 @@ mod tests {
             assert_eq!(s.wer_waehlt(), Forschungswahl::Einwohner);
             make_mayor(&mut s, Richtung::Umwelt, false);
             assert_eq!(s.wer_waehlt(), Forschungswahl::Buergermeister);
+        }
+
+        #[test]
+        fn anarchy_always_lets_the_residents_choose() {
+            let mut s = plain(8, Forschungswahl::Hand);
+            s.economy.system = crate::sim::economy::System::Anarchie;
+            assert_eq!(s.wer_waehlt(), Forschungswahl::Einwohner);
+            s.research.wahl = Some(Forschungswahl::Buergermeister);
+            make_mayor(&mut s, Richtung::Umwelt, false);
+            assert_eq!(s.wer_waehlt(), Forschungswahl::Einwohner);
         }
 
         #[test]

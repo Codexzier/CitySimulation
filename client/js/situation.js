@@ -285,7 +285,8 @@ export class SituationPanel {
         <div class="leitwert"><span class="label">Nächste Wahl</span><span class="wert">Tag ${fmt(p.naechsteWahl)}</span><span class="sub">${wahl}</span></div>
         <div class="leitwert"><span class="label">Quellen</span><span class="wert">${4 + (p.quellen.medien ? 1 : 0) + (p.quellen.sozialeMedien ? 1 : 0)}</span><span class="sub">${['Statistikamt, Berater, Beschwerden, Freunde', p.quellen.medien ? 'Medien' : '', p.quellen.sozialeMedien ? 'Soziale Medien' : ''].filter(Boolean).join(', ')}${p.buergerentscheid ? ' · Bürgerentscheid' : ''}</span></div>
       </div>
-      ${p.warnungen.length ? `<p class="held">Offene Vorwarnung vor dem Rat: ${escapeHtml(p.warnungen.join(', '))}</p>` : ''}
+      ${p.anarchie ? `<p class="held">Anarchie: keine Stadtregierung, große Fragen entscheidet die Versammlung. Zusammenhalt ${fmt(p.anarchie.zusammenhalt)} von 100 (${escapeHtml(p.anarchie.lage)})${p.anarchie.unter40Tage ? `, seit ${fmt(p.anarchie.unter40Tage)} Tagen unter 40` : ''}${p.anarchie.letzteFrage ? ` · Ordnungsfrage an Tag ${fmt(p.anarchie.letzteFrage[0] + 1)}: ${fmt(p.anarchie.letzteFrage[1])} ja, ${fmt(p.anarchie.letzteFrage[2])} nein` : ''}</p>` : ''}
+      ${p.warnungen.length ? `<p class="held">Offene Vorwarnung vor ${p.anarchie ? 'der Versammlung' : 'dem Rat'}: ${escapeHtml(p.warnungen.join(', '))}</p>` : ''}
       <h3>Stadtrat (${fmt(p.rat.length)} Sitze)</h3>
       <div class="ratliste">${rat}</div>
       <h3>Richtungen der Wähler</h3><div class="balken richtungen">${verteilung}</div>

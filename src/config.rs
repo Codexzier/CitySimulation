@@ -179,7 +179,7 @@ impl Config {
             wirtschaft: {
                 let t = text("WIRTSCHAFT", "kapitalismus");
                 crate::sim::economy::System::parse(&t).unwrap_or_else(|| {
-                    eprintln!("[config] WIRTSCHAFT=\"{t}\" unbekannt (kapitalismus|planwirtschaft|kommunismus|grundeinkommen), verwende kapitalismus");
+                    eprintln!("[config] WIRTSCHAFT=\"{t}\" unbekannt (kapitalismus|planwirtschaft|kommunismus|grundeinkommen|anarchie), verwende kapitalismus");
                     crate::sim::economy::System::Kapitalismus
                 })
             },

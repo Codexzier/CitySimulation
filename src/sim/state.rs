@@ -511,6 +511,23 @@ mod tests {
         }
 
         #[test]
+        fn anarchy_save_loads_with_its_cohesion() {
+            let mut c = cfg(27);
+            c.wirtschaft = crate::sim::economy::System::Anarchie;
+            let mut s = quiet_sim(c);
+            s.init(None);
+            s.economy.anarchie.as_mut().unwrap().zusammenhalt = 47.5;
+            let text = serde_json::to_string(&s.serialize()).unwrap();
+            assert!(text.contains("\"system\":\"anarchie\""));
+            let saved: crate::sim::state::SavedState = serde_json::from_str(&text).unwrap();
+            let mut t = quiet_sim(cfg(27));
+            t.init(Some(saved));
+            assert_eq!(t.economy.system, crate::sim::economy::System::Anarchie);
+            assert_eq!(t.economy.anarchie.as_ref().unwrap().zusammenhalt, 47.5);
+            assert_eq!(t.seats(), 0);
+        }
+
+        #[test]
         fn saves_without_economy_start_one() {
             let s = sim(26);
             let mut saved = s.serialize();

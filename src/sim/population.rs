@@ -245,6 +245,11 @@ impl Simulation {
         allow_build: bool,
         exclude: Option<u32>,
     ) -> Option<u32> {
+        // Anarchie: gebaut wird nur, wenn sich Freiwillige finden (nicht bei der Gründung)
+        let allow_build = allow_build
+            && !(self.economy.system == super::economy::System::Anarchie
+                && !self.economy.gruendung
+                && !self.rng.chance(super::anarchy::BAU_FREIWILLIGE));
         let mut order: Vec<(usize, f64)> = RES_DISTRICTS
             .iter()
             .map(|d| {

@@ -123,6 +123,9 @@ pub struct Stats {
 pub struct WirtschaftStats {
     pub system: crate::sim::economy::System,
     pub name: &'static str,
+    /// Phase der Anarchie (nur in der Anarchie)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lage: Option<&'static str>,
     #[serde(flatten)]
     pub k: crate::sim::economy::Kennzahlen,
 }
@@ -280,6 +283,7 @@ impl Simulation {
             wirtschaft: WirtschaftStats {
                 system: self.economy.system,
                 name: self.economy.system.name(),
+                lage: self.economy.anarchie.as_ref().map(|a| a.lage.name()),
                 k: self.economy.kennzahlen.clone(),
             },
             katastrophen: self.disaster_stats(),

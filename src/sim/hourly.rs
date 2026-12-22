@@ -88,7 +88,9 @@ impl Simulation {
             if job.kind == BuildingKind::Industrie {
                 h += fx(Ziel::GlueckFabrik);
             }
-        } else if self.economy.system != super::economy::System::Grundeinkommen {
+        } else if self.economy.system != super::economy::System::Grundeinkommen
+            && (self.economy.system != super::economy::System::Anarchie || self.wants_job(r))
+        {
             // BGE und Post-Arbeit-Gesellschaft nehmen den Ärger über Arbeitslosigkeit;
             // im Grundeinkommen-System ist Arbeitslosigkeit freiwillig und kein Drama
             h -= 18.0 * (1.0 + fx(Ziel::ArbeitslosAerger)).max(0.0);
@@ -241,6 +243,7 @@ impl Simulation {
         self.disaster_day();
         self.crime_day();
         self.politics_day();
+        self.anarchy_day();
         let krimi = self.crime.tage.last().cloned().unwrap_or_default();
         let kranke = self.residents.values().filter(|r| self.is_sick(r)).count();
         let katastrophen: Vec<_> = super::disaster::ARTEN

@@ -185,7 +185,7 @@ impl Simulation {
         let mut cands: Vec<(u32, f64)> = Vec::new();
         let mut farms: Vec<(u32, f64)> = Vec::new();
         for b in self.buildings.values() {
-            if b.kind == BuildingKind::Wohnen {
+            if b.kind == BuildingKind::Wohnen || !self.may_take(r, b) {
                 continue;
             }
             let free = b.jobs as i64 - b.arbeiter.len() as i64;

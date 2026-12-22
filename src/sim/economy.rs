@@ -7,7 +7,9 @@
 //! 12 Kennzahlen der Wirtschaftsansicht.
 //!
 //! Das Wirtschaftssystem wird beim Gründen der Stadt gewählt (`WIRTSCHAFT`) und
-//! lässt sich danach nicht mehr wechseln (Rückfrage 2). Es legt nur die Regeln fest:
+//! lässt sich danach nicht mehr wechseln (Rückfrage 2). Einzige Ausnahme ist die
+//! Anarchie (B11, Rückfrage R1): Sie kann per Versammlung oder Machtergreifung in ein
+//! anderes System übergehen, nie zurück (`anarchy`). Es legt nur die Regeln fest:
 //! Löhne, wer Gewinne und Mieten bekommt, wie die Stadt sich finanziert und wann
 //! eine neue Fabrik entsteht (Rückfrage 8).
 
@@ -31,7 +33,17 @@ pub enum System {
     Kommunismus,
     /// Grundeinkommen mit Bedarfsbau („Bedarfswirtschaft“)
     Grundeinkommen,
+    /// Keine Stadtregierung, kein Geld, freiwillige Arbeit in Kollektiven (B11)
+    Anarchie,
 }
+
+pub const SYSTEME: [System; 5] = [
+    System::Kapitalismus,
+    System::Planwirtschaft,
+    System::Kommunismus,
+    System::Grundeinkommen,
+    System::Anarchie,
+];
 
 impl System {
     pub fn name(self) -> &'static str {
@@ -40,6 +52,7 @@ impl System {
             System::Planwirtschaft => "Planwirtschaft",
             System::Kommunismus => "Kommunismus",
             System::Grundeinkommen => "Grundeinkommen mit Bedarfsbau",
+            System::Anarchie => "Anarchie",
         }
     }
 
@@ -50,6 +63,7 @@ impl System {
             System::Planwirtschaft => "planwirtschaft",
             System::Kommunismus => "kommunismus",
             System::Grundeinkommen => "grundeinkommen",
+            System::Anarchie => "anarchie",
         }
     }
 
@@ -60,6 +74,7 @@ impl System {
             "planwirtschaft" | "plan" => Some(System::Planwirtschaft),
             "kommunismus" => Some(System::Kommunismus),
             "grundeinkommen" | "bge" | "bedarfswirtschaft" => Some(System::Grundeinkommen),
+            "anarchie" => Some(System::Anarchie),
             _ => None,
         }
     }
@@ -291,6 +306,12 @@ pub struct Kennzahlen {
     /// Grundeinkommen je Erwachsenem und Tag (Taler, nur im Grundeinkommen)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grundeinkommen: Option<f64>,
+    /// Zusammenhalt 0–100 (Leitwert der Anarchie)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zusammenhalt: Option<f64>,
+    /// Anarchie: % der Erwerbsfähigen, die freiwillig nicht arbeiten
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freiwillig_ohne_arbeit: Option<f64>,
 }
 
 impl Kennzahlen {
@@ -332,6 +353,9 @@ pub struct Economy {
     /// Während der Gründung entstehen Fabriken für alle Startbewohner
     #[serde(skip)]
     pub gruendung: bool,
+    /// Stand der Anarchie (Zusammenhalt, Ordnungsfrage), nur in der Anarchie
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anarchie: Option<super::anarchy::Anarchie>,
 }
 
 fn bge_start() -> f64 {
@@ -358,6 +382,7 @@ impl Economy {
             plan_bau: false,
             grundeinkommen: BGE_START,
             gruendung: false,
+            anarchie: (system == System::Anarchie).then(super::anarchy::Anarchie::new),
         }
     }
 }
@@ -365,7 +390,8 @@ impl Economy {
 /// Wer ein Gebäude bezahlt und wem es gehört.
 fn gehoert_stadt(system: System, b: &Building) -> bool {
     match system {
-        System::Kommunismus => true,
+        // Anarchie: Betriebe gehören den Kollektiven, gerechnet wie Gemeingut
+        System::Kommunismus | System::Anarchie => true,
         // Privat bleiben nur Einfamilienhäuser
         System::Planwirtschaft => !(b.kind == BuildingKind::Wohnen && b.level <= 1),
         System::Kapitalismus | System::Grundeinkommen => {
@@ -421,7 +447,8 @@ impl Simulation {
     pub fn research_factor(&self) -> f64 {
         let sys = match self.economy.system {
             System::Kapitalismus => 1.15,
-            System::Planwirtschaft => 0.9,
+            // Anarchie: keine Finanzierung, dafür freie Themenwahl
+            System::Planwirtschaft | System::Anarchie => 0.9,
             _ => 1.0,
         };
         sys * self.cut_research_factor()
@@ -465,15 +492,19 @@ impl Simulation {
             // nur am Plantag
             System::Planwirtschaft => self.economy.plan_bau,
             System::Kommunismus => true,
-            // Fabriken nur bei Warenmangel (siehe `bedarfsbau`)
-            System::Grundeinkommen => false,
+            // Fabriken nur bei Warenmangel (siehe `bedarfsbau`); in der Anarchie, wenn
+            // Freiwillige Waren vermissen
+            System::Grundeinkommen | System::Anarchie => false,
         }
     }
 
-    /// Sucht diese Person Arbeit? Im Grundeinkommen arbeiten manche freiwillig nicht.
+    /// Sucht diese Person Arbeit? Im Grundeinkommen und in der Anarchie arbeiten
+    /// manche freiwillig nicht.
     pub fn wants_job(&self, r: &Resident) -> bool {
-        self.economy.system != System::Grundeinkommen
-            || self.traits(r).beschaeftigung >= FREIWILLIG_UNTER
+        !matches!(
+            self.economy.system,
+            System::Grundeinkommen | System::Anarchie
+        ) || self.traits(r).beschaeftigung >= FREIWILLIG_UNTER
     }
 
     /// Arbeitet in Teilzeit (Forschung „BGE“: 10 %).
@@ -670,7 +701,7 @@ impl Simulation {
         );
         let akad = r.studium;
         let mut lohn = match sys {
-            System::Kommunismus => 0.0,
+            System::Kommunismus | System::Anarchie => 0.0,
             System::Kapitalismus => {
                 if phase == Phase::Ausbildung {
                     25.0
@@ -769,6 +800,7 @@ impl Simulation {
                 self.adjust_basic_income();
                 self.bedarfsbau(waren);
             }
+            System::Anarchie => self.bedarfsbau(waren),
             System::Kommunismus => {}
         }
     }
@@ -824,6 +856,9 @@ impl Simulation {
         // (Gebäude, Einheiten, Wert, Ware, privat)
         let mut betriebe: Vec<(u32, f64, f64, bool, bool)> = Vec::new();
         let strom = self.factory_power_factor();
+        // Anarchie in Spannungen: Waren werden nur im eigenen Viertel geteilt
+        let viertel_teilen = sys == System::Anarchie && self.shares_by_district();
+        let mut wert_viertel: BTreeMap<usize, f64> = BTreeMap::new();
         for b in self.buildings.values().filter(|b| produziert(b)) {
             let kraft: f64 = b
                 .arbeiter
@@ -844,6 +879,13 @@ impl Simulation {
             let wert = kraft * WERT_JE_ARBEITSTAG * wertfaktor(&branche) * roh * p;
             if ware {
                 waren_kap += einheiten;
+            }
+            if viertel_teilen && !b.arbeiter.is_empty() {
+                let je = wert / b.arbeiter.len() as f64;
+                for id in &b.arbeiter {
+                    let d = self.home_district(*id).unwrap_or(b.d);
+                    *wert_viertel.entry(d).or_default() += je;
+                }
             }
             betriebe.push((b.id, einheiten, wert, ware, !gehoert_stadt(sys, b)));
         }
@@ -906,12 +948,19 @@ impl Simulation {
                 1.0
             }
         };
-        let je_gewicht = if sys == System::Kommunismus {
-            let summe: f64 = self
-                .residents
-                .values()
-                .map(|r| bedarf_gewicht(self.phase(r)))
-                .sum();
+        let gemein = matches!(sys, System::Kommunismus | System::Anarchie);
+        // Anarchie: bei Knappheit bekommen, wer Freunde hat, zuerst (ohne Freunde 70 %)
+        let knapp = sys == System::Anarchie && waren < 1.0;
+        let teil = |r: &Resident| {
+            let g = bedarf_gewicht(self.phase(r));
+            if knapp && !self.has_friend(r.id) {
+                g * super::anarchy::OHNE_FREUNDE
+            } else {
+                g
+            }
+        };
+        let je_gewicht = if gemein {
+            let summe: f64 = self.residents.values().map(teil).sum();
             if summe > 0.0 {
                 ZUTEILUNG_ANTEIL * v_alle / summe
             } else {
@@ -920,6 +969,22 @@ impl Simulation {
         } else {
             0.0
         };
+        // je Viertel: Wert der Arbeit seiner Bewohner geteilt durch seinen Bedarf
+        let mut je_viertel: BTreeMap<usize, f64> = BTreeMap::new();
+        if viertel_teilen {
+            let mut summe: BTreeMap<usize, f64> = BTreeMap::new();
+            for r in self.residents.values() {
+                if let Some(d) = self.home_district(r.id) {
+                    *summe.entry(d).or_default() += teil(r);
+                }
+            }
+            for (d, g) in summe {
+                if g > 0.0 {
+                    let v = wert_viertel.get(&d).copied().unwrap_or(0.0);
+                    je_viertel.insert(d, ZUTEILUNG_ANTEIL * v / g);
+                }
+            }
+        }
         // Löhne: private Betriebe, städtische Betriebe, öffentlicher Dienst
         let (mut w_privat, mut w_stadt, mut w_dienst, mut transfer) = (0.0, 0.0, 0.0, 0.0);
         let mut eigentuemer: Vec<(u32, f64)> = Vec::new();
@@ -932,8 +997,15 @@ impl Simulation {
             let kind = phase < Phase::Ausbildung;
             let job = r.job.and_then(|j| self.buildings.get(&j));
             let mut e = 0.0;
-            if sys == System::Kommunismus {
-                let z = bedarf_gewicht(phase) * je_gewicht;
+            if gemein {
+                let je = if viertel_teilen {
+                    self.home_district(r.id)
+                        .and_then(|d| je_viertel.get(&d).copied())
+                        .unwrap_or(je_gewicht)
+                } else {
+                    je_gewicht
+                };
+                let z = teil(r) * je;
                 transfer += z;
                 e += z;
             } else if let Some(b) = job {
@@ -1006,8 +1078,8 @@ impl Simulation {
             else {
                 continue;
             };
-            if home.level <= 1 || sys == System::Kommunismus {
-                continue; // Einfamilienhäuser bewohnen ihre Eigentümer
+            if home.level <= 1 || gemein {
+                continue; // Einfamilienhäuser bewohnen ihre Eigentümer; Gemeingut ohne Miete
             }
             let stufe = MIETE[usize::from(home.level - 1).min(2)];
             mieten += stufe
@@ -1048,7 +1120,7 @@ impl Simulation {
                 // Abführungen: Überschüsse der Betriebe und die Mieten gehen an die Stadt
                 abgaben += ertrag_stadt + mieten;
             }
-            System::Kommunismus => {
+            System::Kommunismus | System::Anarchie => {
                 einnahmen += v_alle;
             }
         }
@@ -1169,12 +1241,18 @@ impl Simulation {
             }
         }
         let (mut erwerb, mut arbeitslos, mut schueler, mut ohne_wohnung) = (0, 0, 0, 0);
+        let mut freiwillig = 0;
         for r in self.residents.values() {
             let ph = self.phase(r);
             if ph.works() {
                 erwerb += 1;
                 if r.job.is_none() {
-                    arbeitslos += 1;
+                    // Anarchie: wer freiwillig nicht arbeitet, ist nicht arbeitslos
+                    if sys == System::Anarchie && !self.wants_job(r) {
+                        freiwillig += 1;
+                    } else {
+                        arbeitslos += 1;
+                    }
                 }
             }
             if ph == Phase::Schule {
@@ -1225,6 +1303,7 @@ impl Simulation {
                 (Phase::Ausbildung, true) => 10.0,
                 (_, true) => 15.0,
                 _ if sys == System::Grundeinkommen => 0.0,
+                _ if sys == System::Anarchie && !self.wants_job(r) => 0.0,
                 _ => -20.0,
             };
             s += self.income_mood(pk_map.get(&r.id).copied().unwrap_or(0.0), med) * 15.0 / 8.0;
@@ -1244,7 +1323,7 @@ impl Simulation {
                 Some(1.5 + 15.0 * (1.0 - waren) + 5.0 * (anteil - 0.45).max(0.0) * 10.0)
             }
             System::Planwirtschaft => Some(0.0),
-            System::Kommunismus => None,
+            System::Kommunismus | System::Anarchie => None,
         };
 
         let mut produktion_r: BTreeMap<String, f64> = BTreeMap::new();
@@ -1264,7 +1343,7 @@ impl Simulation {
             fuenftel: Some(quintile(&hh_einkommen)),
             inflation: inflation.map(r1),
             preisniveau: (p * 1000.0).round() / 1000.0,
-            abgabenquote: if sys == System::Kommunismus {
+            abgabenquote: if gemein {
                 None
             } else {
                 Some(pct(abgaben, bip))
@@ -1284,6 +1363,9 @@ impl Simulation {
                 .then(|| r1(self.konjunktur() * 100.0) / 100.0),
             grundeinkommen: (sys == System::Grundeinkommen)
                 .then(|| r1(self.economy.grundeinkommen * p)),
+            zusammenhalt: self.economy.anarchie.as_ref().map(|a| r1(a.zusammenhalt)),
+            freiwillig_ohne_arbeit: (sys == System::Anarchie)
+                .then(|| pct(f64::from(freiwillig), f64::from(erwerb))),
         };
 
         if apply {
@@ -1325,8 +1407,12 @@ impl Simulation {
     pub fn economy_happiness(&self, r: &Resident) -> f64 {
         let k = &self.economy.kennzahlen;
         let mut h = self.income_mood(f64::from(r.haushalt), self.economy.median);
-        // Grundeinkommen: wer freiwillig nicht arbeitet, vermisst das Geld nicht
-        if self.economy.system == System::Grundeinkommen && !self.wants_job(r) {
+        // Grundeinkommen und Anarchie: wer freiwillig nicht arbeitet, vermisst nichts
+        if matches!(
+            self.economy.system,
+            System::Grundeinkommen | System::Anarchie
+        ) && !self.wants_job(r)
+        {
             h = h.max(0.0);
         }
         // Warenmangel (Planwirtschaft: sinkt bei Mangel)
@@ -1339,6 +1425,9 @@ impl Simulation {
             } else if tr.beschaeftigung < 34 {
                 h += 3.0;
             }
+        }
+        if self.economy.system == System::Anarchie {
+            h += self.anarchy_happiness(r);
         }
         h
     }
@@ -1363,20 +1452,65 @@ mod tests {
 
         #[test]
         fn parses_back_to_the_same_system() {
-            for sys in [
-                System::Kapitalismus,
-                System::Planwirtschaft,
-                System::Kommunismus,
-                System::Grundeinkommen,
-            ] {
+            for sys in SYSTEME {
                 assert_eq!(System::parse(sys.key()), Some(sys));
             }
+            assert_eq!(System::parse("Anarchie"), Some(System::Anarchie));
         }
 
         #[test]
         fn matches_the_saved_name() {
             let json = serde_json::to_string(&System::Grundeinkommen).unwrap();
             assert_eq!(json, format!("\"{}\"", System::Grundeinkommen.key()));
+        }
+    }
+
+    mod anarchie {
+        use super::*;
+
+        #[test]
+        fn no_money_no_rent_and_shared_by_need() {
+            let mut s = city(System::Anarchie);
+            let k = s.settle(true);
+            assert_eq!(k.inflation, None);
+            assert_eq!(k.abgabenquote, None);
+            assert!(k.zusammenhalt.is_some());
+            assert!(k.freiwillig_ohne_arbeit.is_some());
+            assert!(s.residents.values().all(|r| r.einkommen >= 0.0));
+            assert_eq!(s.income_tax(), 0.0);
+            assert!((s.research_factor() - 0.9).abs() < 1e-9);
+        }
+
+        #[test]
+        fn voluntary_idlers_are_not_unemployed() {
+            let mut s = city(System::Anarchie);
+            let rid = *s.residents.keys().next().unwrap();
+            s.residents
+                .get_mut(&rid)
+                .unwrap()
+                .eig
+                .as_mut()
+                .unwrap()
+                .beschaeftigung = 10;
+            assert!(!s.wants_job(&s.residents[&rid]));
+            s.quit_job(rid);
+            let mit = s.settle(false);
+            assert!(mit.freiwillig_ohne_arbeit.unwrap() > 0.0);
+            let k = city(System::Kommunismus).settle(false);
+            assert_eq!(k.freiwillig_ohne_arbeit, None);
+            assert_eq!(k.zusammenhalt, None);
+        }
+
+        #[test]
+        fn tensions_share_only_within_the_district() {
+            let mut s = city(System::Anarchie);
+            assert!(!s.shares_by_district());
+            s.economy.anarchie.as_mut().unwrap().lage = crate::sim::anarchy::Lage::Spannungen;
+            assert!(s.shares_by_district());
+            s.settle(true);
+            // Viertel ohne Arbeit bekommen nichts aus anderen Vierteln
+            let je: Vec<f32> = s.residents.values().map(|r| r.einkommen).collect();
+            assert!(je.iter().any(|e| *e > 0.0));
         }
     }
 

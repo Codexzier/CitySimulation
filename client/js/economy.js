@@ -126,6 +126,10 @@ export class EconomyPanel {
     if (k.konjunktur !== undefined && k.konjunktur !== null) leit.push(['Konjunktur', k.konjunktur >= 0.3 ? 'Aufschwung' : k.konjunktur <= -0.3 ? 'Abschwung' : 'ruhig', `${k.konjunktur >= 0 ? '+' : ''}${fmt(k.konjunktur * 100)} %`]);
     if (k.grundeinkommen !== undefined && k.grundeinkommen !== null) leit.push(['Grundeinkommen', `${fmt1(k.grundeinkommen)} T`, 'je Erwachsenem am Tag']);
     if (k.system === 'kommunismus') leit.push(['Zuteilung', 'nach Bedarf', 'ohne Lohn und Miete']);
+    if (k.system === 'anarchie') {
+      leit.push(['Zusammenhalt', `${fmt(k.zusammenhalt ?? 0)} von 100`, k.lage || '']);
+      leit.push(['Teilen', 'nach Bedarf', `${fmt1(k.freiwilligOhneArbeit ?? 0)} % arbeiten freiwillig nicht`]);
+    }
     $('wirtschaftLeitwerte').innerHTML = leit.map(([l, v, s]) => `<div class="leitwert"><span class="label">${l}</span><span class="wert${l === 'Staatshaushalt' && k.saldo < 0 ? ' warn' : ''}">${v}</span><span class="sub">${s}</span></div>`).join('');
   }
 
@@ -161,6 +165,7 @@ export class EconomyPanel {
     ];
     if (k.planerfuellung !== undefined && k.planerfuellung !== null) figs.push({ title: 'Planerfüllung (%)', draw: this.line('planerfuellung', { unit: '%', min: 0 }) });
     if (k.grundeinkommen !== undefined && k.grundeinkommen !== null) figs.push({ title: 'Grundeinkommen je Erwachsenem (Taler am Tag)', draw: this.line('grundeinkommen', { unit: 'Taler', min: 0, decimals: 1 }), note: 'folgt dem Haushalt: Überschuss hebt es, Defizit senkt es' });
+    if (k.zusammenhalt !== undefined && k.zusammenhalt !== null) figs.push({ title: 'Zusammenhalt (0–100)', draw: this.line('zusammenhalt', { min: 0, max: 100 }), note: 'ab 60 Selbstverwaltung, 40–59 Spannungen, unter 40 steht die Ordnungsfrage an' });
     if (k.konjunktur !== undefined && k.konjunktur !== null) figs.push({ title: 'Konjunktur (−100 bis +100 %)', draw: this.line('konjunktur', { unit: '%', min: -100, max: 100 }, (w) => Math.round((w.konjunktur ?? 0) * 100)) });
     return figs;
   }
@@ -168,7 +173,7 @@ export class EconomyPanel {
   // 4 Arbeitslosenquote, 5 Offene Stellen
   tab_arbeit(k) {
     return [
-      { title: 'Arbeitslosenquote (%)', draw: this.line('arbeitslosenquote', { unit: '%', min: 0, decimals: 1 }), note: k.system === 'grundeinkommen' ? 'Im Grundeinkommen arbeiten manche freiwillig nicht.' : '' },
+      { title: 'Arbeitslosenquote (%)', draw: this.line('arbeitslosenquote', { unit: '%', min: 0, decimals: 1 }), note: k.system === 'grundeinkommen' ? 'Im Grundeinkommen arbeiten manche freiwillig nicht.' : k.system === 'anarchie' ? 'In der Anarchie zählt nur, wer arbeiten will und keine Stelle findet.' : '' },
       { title: 'Offene Stellen', draw: this.line('offeneStellen', { unit: 'Stellen' }), note: `heute ${fmt(k.stellenAusbildung)} für Ausbildung, ${fmt(k.stellenStudium)} für Studierte` },
       { title: 'Unbesetzte Stellen (% aller Stellen)', draw: this.line('leerstandStellen', { unit: '%', min: 0, decimals: 1 }) },
     ];

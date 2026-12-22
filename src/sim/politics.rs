@@ -679,7 +679,8 @@ impl Simulation {
     /// Sitze im Rat bei der aktuellen Einwohnerzahl (0 = noch kein Rat)
     pub fn seats(&self) -> usize {
         let n = self.residents.len();
-        if n < RAT_AB {
+        // Anarchie: kein Stadtrat, große Fragen entscheidet die Versammlung (B11)
+        if n < RAT_AB || self.economy.system == System::Anarchie {
             0
         } else if n <= KLEIN_BIS {
             SITZE_KLEIN
@@ -836,7 +837,7 @@ impl Simulation {
             .map_or_else(|| "Unbekannt".into(), |r| format!("{} {}", r.vn, r.nn))
     }
 
-    fn home_district(&self, rid: u32) -> Option<usize> {
+    pub(crate) fn home_district(&self, rid: u32) -> Option<usize> {
         self.residents
             .get(&rid)
             .and_then(|r| r.home)
@@ -1180,7 +1181,7 @@ impl Simulation {
                 }
                 "frei"
             }
-            System::Kommunismus => {
+            System::Kommunismus | System::Anarchie => {
                 // Einwohner mit hohem Sozialbedürfnis (Wirtschafts-Doc)
                 for c in &cands {
                     if let Some(r) = self.residents.get(c) {
@@ -1326,6 +1327,11 @@ impl Simulation {
             format!("Nachwahl: {namen} rückt in den Stadtrat nach")
         };
         self.push_entry(Kat::Politik, text, bm.map(|m| m.id), self.rathaus());
+    }
+
+    /// Neues Ratsmitglied (auch nach einer Machtergreifung in der Anarchie).
+    pub(crate) fn add_council_member(&mut self, rid: u32, stimmen: u32, beliebtheit: f64) {
+        self.join_council(rid, stimmen, beliebtheit);
     }
 
     fn join_council(&mut self, rid: u32, stimmen: u32, beliebtheit: f64) {
@@ -2161,7 +2167,11 @@ impl Simulation {
 
     /// Vorwarnung: Gibt es einen Rat, entscheidet er (und kann sie übersehen).
     pub(crate) fn politics_decides(&mut self, art: Art) -> bool {
-        if self.politics.rat.is_empty() || !self.countermeasure_needed(art) {
+        if !self.countermeasure_needed(art) {
+            return false;
+        }
+        // Anarchie: die Versammlung entscheidet (anarchy_day)
+        if self.politics.rat.is_empty() && self.economy.system != System::Anarchie {
             return false;
         }
         if !self.politics.warnungen.contains(&art) {
@@ -2299,6 +2309,7 @@ impl Simulation {
             },
             "richtungen": richtungen,
             "antraege": antraege,
+            "anarchie": self.anarchy_view(),
         })
     }
 

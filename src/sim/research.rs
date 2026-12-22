@@ -339,11 +339,12 @@ impl Simulation {
 
     /// Wahl über Ansicht oder API: nur, wenn die Stadt von Hand gesteuert wird.
     pub fn select_by_hand(&mut self, id: &str) -> Result<(), String> {
-        match self.forschungswahl() {
+        match self.wer_waehlt() {
             Forschungswahl::Hand => self.select_research(id, false),
             w => Err(format!(
-                "In dieser Stadt wählt die Forschung: {} (beim Gründen festgelegt)",
-                w.name()
+                "In dieser Stadt wählt die Forschung: {} (beim Gründen festgelegt: {})",
+                w.name(),
+                self.forschungswahl().name()
             )),
         }
     }

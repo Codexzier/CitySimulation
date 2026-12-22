@@ -332,8 +332,8 @@ Die Dateien in `./data` gehören danach dem Benutzer im Container; zum Löschen
 
 **Wirtschaft (Taler)**
 - Jede Stadt hat ein Wirtschaftssystem, fest ab der Gründung (`WIRTSCHAFT`):
-  **Kapitalismus** (Standard), **Planwirtschaft**, **Kommunismus** oder **Grundeinkommen
-  mit Bedarfsbau**. Die Stadtkasse beginnt mit 50.000 Taler.
+  **Kapitalismus** (Standard), **Planwirtschaft**, **Kommunismus**, **Grundeinkommen
+  mit Bedarfsbau** oder **Anarchie**. Die Stadtkasse beginnt mit 50.000 Taler.
 - Einmal am Tag wird abgerechnet: Betriebe erzeugen Werte (150 Taler je Arbeitstag mal
   Branche und Leistung) und Waren (2,4 Einheiten je Arbeitstag, Bedarf 1 je Erwachsenem,
   0,6 je Kind). Dann fließen Löhne, Renten, Mieten (Einfamilienhaus 24, Mehrfamilienhaus 20,
@@ -357,6 +357,25 @@ Die Dateien in `./data` gehören danach dem Benutzer im Container; zum Löschen
   hat, arbeitet freiwillig nicht. Private Betriebe führen 45 % ihrer Wertschöpfung ab;
   neue Fabriken nur, wenn Waren fehlen und die vorhandenen besetzt sind. Einkommensteuer
   wie im Kapitalismus (Start 10 %, Stadtrat).
+- **Anarchie** (B11): kein Stadtrat, keine Wahlen, kein Geld. Geteilt wird nach Bedarf wie
+  im Kommunismus (Taler nur als Rechengröße); bei Warenmangel bekommt weniger, wer keine
+  Freunde hat. Wer ein Beschäftigungsbedürfnis unter 22 hat, arbeitet freiwillig nicht
+  und zählt nicht als arbeitslos. Keine Polizeiwache und kein Gefängnis: eine
+  Nachbarschaftswache entdeckt halb so gut wie eine Wache, wer erwischt wird, ist 10 Tage
+  aus dem Kollektiv ausgeschlossen (Glück −10, wandert eher aus). Gegenmaßnahmen nur nach
+  Beschluss der Versammlung (Stichprobe 600), Freiwillige bauen sie in 2 Tagen. Häuser
+  entstehen nur, wenn sich Freiwillige finden (jeder zweite Versuch). Ins
+  Forschungszentrum gehen nur Begabte (ab 60) oder Leute mit Interesse Technik oder
+  Bildung; Forschung ×0,9, gewählt wird immer von den Einwohnern.
+  Leitwert ist der **Zusammenhalt** (0–100, täglich): 0,4 × Ø Sozialbedürfnis + 0,3 ×
+  (100 − Ø Gier) + 0,3 × Versorgungsgrad, minus 5 je 100 Einwohner über 150 im Mittel der
+  Viertel, minus 0,5 je bekannter Tat der letzten 5 Tage. Ab 60 Selbstverwaltung, 40–59
+  Spannungen (Waren nur im eigenen Viertel, mehr Taten), unter 40 nach 10 Tagen die
+  Ordnungsfrage: Ja führt zu Stadtrat und dem System der häufigsten Richtung (Wohlstand →
+  Kapitalismus, Ordnung → Planwirtschaft, Gemeinschaft → Kommunismus, Umwelt →
+  Grundeinkommen), Nein vertagt um 20 Tage. Unter 30 mit einer Bande (Täter mit Gier ab
+  70) von 5 % der Erwachsenen: Machtergreifung, Planwirtschaft mit festem Bürgermeister.
+  Zurück in die Anarchie geht es nicht.
 - Die Kachel **„Wirtschaft“** öffnet die Wirtschaftsansicht mit den Leitwerten
   (Stadtprodukt, Arbeitslose, Gini, Staatshaushalt und dem Leitwert des Systems) und
   12 Kennzahlen in sechs Reitern: Leistung (Stadtprodukt, Produktion je Branche,
@@ -583,7 +602,7 @@ Die Umgebungsvariablen sind nur die Vorbelegung; die Seite speichert ihre Werte 
 | `JAHR_TAGE` | `80` | Länge eines Jahres (4 Jahreszeiten zu je 20 Tagen) |
 | `HISTORIE_TAGE` | `300` | Länge des gespeicherten Verlaufs |
 | `ZEITRAFFER` | `1` | beschleunigt die gesamte Simulation (z. B. `60` zum Ausprobieren) |
-| `WIRTSCHAFT` | `kapitalismus` | Vorbelegung Wirtschaftssystem: `kapitalismus`, `planwirtschaft`, `kommunismus`, `grundeinkommen` (ein Spielstand behält sein System) |
+| `WIRTSCHAFT` | `kapitalismus` | Vorbelegung Wirtschaftssystem: `kapitalismus`, `planwirtschaft`, `kommunismus`, `grundeinkommen`, `anarchie` (ein Spielstand behält sein System) |
 | `STEUERSATZ` | `10` | Vorbelegung Einkommensteuer zum Start in % (0–60, Schritte von 5); danach entscheidet der Stadtrat |
 | `TEST_TEMPO` | `an` | Schalter x1 bis x100.000 in der Ansicht (nur zum Testen und nur mit einer Stadt, `aus` blendet ihn aus) |
 | `ZU_FUSS_BLOECKE` | `4` | bis zu dieser Entfernung wird zu Fuß gegangen |
@@ -911,7 +930,8 @@ src/sim/steering.rs          Selbststeuerung: Forschungswahl durch Einwohner ode
 src/sim/migration.rs         Folgestadt: Reisende übernehmen, Forschung zusammenführen
 src/sim/life.rs              Einwohnerleben: Eigenschaften, Lebensphasen, Haushalte, Schule, Ehe, Geburt, Adoption, Auswanderung, Endauswertung
 src/sim/social.rs            Beziehungen: Nähe, Treffen, Freundschaften, Partnerwahl
-src/sim/economy.rs           Wirtschaft: Taler, vier Systeme, Löhne, Mieten, Steuern, Plan, 12 Kennzahlen
+src/sim/economy.rs           Wirtschaft: Taler, fünf Systeme, Löhne, Mieten, Steuern, Plan, 12 Kennzahlen
+src/sim/anarchy.rs           Anarchie: Zusammenhalt, Versammlung, Ordnungsfrage, Machtergreifung
 src/sim/disaster.rs          Katastrophen (Vorwarnung, Ausbruch, Abklingen), Krankheit, Gegenmaßnahmen
 src/sim/crime.rs             Gesetze und Kriminalität: Not, Gier, Taten, Entdeckung, Urteile, Superheld, Protest, Streik
 src/sim/politics.rs          Politik: Stadtrat, Wahlen, Überzeugungen, Wissen mit Fehlern, Anträge, Steuern, Kürzungen
