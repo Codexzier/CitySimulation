@@ -19,6 +19,7 @@ use crate::server::storage::{self, SaveMeta, SavedCity, SavedWorld};
 use crate::server::ticker::{json_frame, Ticker, HEARTBEAT_MS};
 use crate::sim::economy::System;
 use crate::sim::migration::{merge_research, FOLGESTADT_AB};
+use crate::sim::steering::Forschungswahl;
 use crate::sim::Simulation;
 use axum::body::Bytes;
 use serde::Serialize;
@@ -97,6 +98,8 @@ pub struct FolgeVorschlag {
     pub forschung_halb: usize,
     /// häufigste politische Richtung der Reisenden
     pub richtung: &'static str,
+    /// Forschungswahl der meisten Herkunftsstädte (B10)
+    pub forschungswahl: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,6 +121,7 @@ pub struct FolgeWahl {
     pub wirtschaft: Option<String>,
     pub bloecke: Option<u32>,
     pub steuer: Option<u32>,
+    pub forschungswahl: Option<String>,
 }
 
 struct Inner {
@@ -229,6 +233,7 @@ impl Welt {
         c.start_einwohner = v.einwohner as usize;
         c.stadt_bloecke = v.bloecke as usize;
         c.start_steuer = f64::from(v.steuer) / 100.0;
+        c.forschungswahl = Forschungswahl::parse(&v.forschungswahl).unwrap_or_default();
         // mit festem SEED bekommen weitere Städte trotzdem eine eigene Karte
         c.seed = self
             .cfg
@@ -328,6 +333,7 @@ impl Welt {
         let mut forschung = Vec::new();
         let mut je_system: BTreeMap<&'static str, usize> = BTreeMap::new();
         let mut richtungen: BTreeMap<&'static str, usize> = BTreeMap::new();
+        let mut wahlen: BTreeMap<&'static str, usize> = BTreeMap::new();
         let mut steuer = 0.0;
         for s in &staedte {
             let sim = lock(&s.sim);
@@ -342,6 +348,7 @@ impl Welt {
             });
             forschung.push(sim.research.erforscht.clone());
             *je_system.entry(sim.economy.system.key()).or_insert(0) += n;
+            *wahlen.entry(sim.forschungswahl().key()).or_insert(0) += 1;
             steuer += sim.income_tax() * n as f64;
             for r in &sim.life.reisende {
                 if let Some(w) = r.eig.and_then(|e| e.werte) {
@@ -393,8 +400,30 @@ impl Welt {
                 forschung_voll: voll.len(),
                 forschung_halb: halb.len(),
                 richtung: max_by(&richtungen, "–"),
+                forschungswahl: max_by(&wahlen, Forschungswahl::default().key()),
             },
         })
+    }
+
+    /// Gründet die Folgestadt ohne Bestätigung, wenn der Schalter „Folgestädte
+    /// automatisch gründen“ an ist und genug Reisende warten (B10, R7).
+    pub fn folgestadt_automatisch(&self) -> Option<u32> {
+        if !self.einstellungen().folgestaedte_automatisch {
+            return None;
+        }
+        if !self.folgestadt()?.bereit {
+            return None;
+        }
+        match self.folgestadt_gruenden(FolgeWahl::default()) {
+            Ok(id) => {
+                self.log(&format!("[welt] Folgestadt {id} automatisch gegründet"));
+                Some(id)
+            }
+            Err(e) => {
+                self.log(&format!("[welt] Folgestadt nicht gegründet: {e}"));
+                None
+            }
+        }
     }
 
     /// Gründet die Folgestadt mit allen Reisenden (nach Bestätigung auf der Seite).
@@ -410,6 +439,12 @@ impl Welt {
             einwohner: f.reisende as u32,
             bloecke: wahl.bloecke.unwrap_or(v.bloecke).clamp(6, 16),
             steuer: wahl.steuer.unwrap_or(v.steuer).min(60),
+            forschungswahl: Forschungswahl::parse(
+                wahl.forschungswahl.as_deref().unwrap_or(v.forschungswahl),
+            )
+            .unwrap_or_default()
+            .key()
+            .to_string(),
         };
         vorlage.steuer = ((f64::from(vorlage.steuer) / 5.0).round() * 5.0) as u32;
         let name: String = vorlage.name.trim().chars().take(40).collect();
@@ -604,7 +639,12 @@ pub struct Takt {
     last_save: i64,
     was_paused: bool,
     last_ping: i64,
+    /// letzte Prüfung der automatischen Folgestadt
+    last_folge: i64,
 }
+
+/// So oft prüft der Takt, ob eine Folgestadt automatisch entsteht (echte Zeit).
+pub const FOLGE_PRUEFEN_MS: i64 = 5_000;
 
 /// SSE-Nachricht zur Pause durch einen Speicherfehler.
 pub fn pause_frame(fehler: Option<&str>) -> Bytes {
@@ -624,6 +664,7 @@ impl Takt {
             last_save: now_ms,
             was_paused: false,
             last_ping: now_ms,
+            last_folge: now_ms,
         }
     }
 
@@ -715,6 +756,10 @@ impl Takt {
             threads += used;
         }
         self.last_threads = threads;
+        if now - self.last_folge >= FOLGE_PRUEFEN_MS {
+            self.last_folge = now;
+            welt.folgestadt_automatisch();
+        }
         if !staedte.is_empty() && now - self.last_save >= welt.einstellungen().intervall_ms() {
             self.last_save = now;
             return true;
@@ -1078,6 +1123,7 @@ mod tests {
                 wirtschaft: Some("kapitalismus".into()),
                 bloecke: Some(99),
                 steuer: Some(23),
+                forschungswahl: None,
             };
             let id = w.folgestadt_gruenden(wahl).unwrap();
             let s = w.stadt(Some(id)).unwrap();
@@ -1086,6 +1132,50 @@ mod tests {
             assert_eq!(sim.economy.system.key(), "kapitalismus");
             assert_eq!(sim.cfg.stadt_bloecke, 16);
             assert!((sim.income_tax() - 0.25).abs() < 1e-9);
+        }
+
+        #[test]
+        fn fifty_travellers_found_without_confirmation_when_switched_on() {
+            let (w, n) = ready("folge-auto");
+            assert!(n >= FOLGESTADT_AB);
+            assert_eq!(w.folgestadt_automatisch(), None, "Standard: bestätigen");
+            assert_eq!(w.anzahl(), 2);
+            let mut e = w.einstellungen();
+            e.folgestaedte_automatisch = true;
+            w.set_einstellungen(e).unwrap();
+            assert_eq!(w.folgestadt_automatisch(), Some(3));
+            assert_eq!(w.anzahl(), 3);
+            assert!(w.folgestadt().is_none());
+        }
+
+        #[test]
+        fn automatic_founding_waits_for_fifty() {
+            let w = welt("folge-auto-wait");
+            let mut e = w.einstellungen();
+            e.folgestaedte_automatisch = true;
+            w.set_einstellungen(e).unwrap();
+            gruende(&w, 2);
+            send_off(&w, 1, 10);
+            assert_eq!(w.folgestadt_automatisch(), None);
+            assert_eq!(w.anzahl(), 2);
+        }
+
+        #[test]
+        fn takes_the_research_choice_of_most_origin_cities() {
+            let w = welt("folge-wahl");
+            let mut e = w.einstellungen();
+            for v in &mut e.vorlagen {
+                v.forschungswahl = "einwohner".into();
+            }
+            w.set_einstellungen(e).unwrap();
+            gruende(&w, 2);
+            send_off(&w, 1, 30);
+            send_off(&w, 2, 30);
+            let f = w.folgestadt().unwrap();
+            assert_eq!(f.vorschlag.forschungswahl, "einwohner");
+            let id = w.folgestadt_gruenden(FolgeWahl::default()).unwrap();
+            let s = w.stadt(Some(id)).unwrap();
+            assert_eq!(lock(&s.sim).forschungswahl(), Forschungswahl::Einwohner);
         }
 
         #[test]

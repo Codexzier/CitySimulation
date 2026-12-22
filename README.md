@@ -302,8 +302,23 @@ Die Dateien in `./data` gehören danach dem Benutzer im Container; zum Löschen
 - Das Forschungszentrum (genau eines) hat Stellen für 2 % der Einwohner, mindestens 10.
   Höchstens 20 arbeiten vor Ort, der Rest im Homeoffice. Jeder Angestellte bringt 1 Punkt
   am Tag; Stufe n kostet n × 100 Punkte, mit Querverknüpfung 20 % mehr.
-- Es läuft immer nur eine Forschung. Ohne Wahl gehen die Punkte in einen Vorrat, nach
-  3 Tagen wählt die Stadt die günstigste Stufe. Beim Wechsel gehen keine Punkte verloren.
+- Es läuft immer nur eine Forschung. Wer wählt, legt die Einrichtungsseite je Stadt beim
+  Gründen fest („Forschung wählt“, Selbststeuerung B10):
+  - **Bürgermeister** (Standard): wählt nach der eigenen politischen Richtung (Ordnung →
+    Sicherheit, Wohlstand → Technik oder Verkehr, Umwelt → Umwelt, Gemeinschaft → Soziales
+    oder Medizin); eine Not, die er kennt, geht vor. Mit Studium nimmt er die Stufe, die
+    die meisten weiteren Stufen öffnet, mit Ausbildung die günstigste mit sofortiger
+    Wirkung. Ohne Stadtrat (unter 20 Einwohnern) stimmen die Einwohner ab.
+  - **Abstimmung der Einwohner:** Jede Person ab Ausbildung stimmt für einen Zweig aus
+    Beruf (Gewicht 2), Interessen (1) und Not der Stadt (3: Hunger, Stromausfall →
+    Versorgung, Pandemie → Medizin, Verschmutzung → Umwelt, viele Taten → Sicherheit,
+    Stau → Verkehr). Studium zählt doppelt, Ausbildung einfach, noch ohne Abschluss halb;
+    gezählt werden höchstens 600 Stimmen. Im Siegerzweig gewinnt die günstigste Stufe.
+  - **Von Hand:** wie früher über das Fenster; ohne Wahl gehen die Punkte in einen Vorrat,
+    nach 3 Tagen wählt die Stadt die günstigste Stufe.
+
+  Einwohner und Bürgermeister wählen sofort, wenn eine Forschung fertig ist; die
+  Begründung steht im Ereignislog und im Fenster. Beim Wechsel gehen keine Punkte verloren.
 - Wirkungen addieren sich: mehr oder weniger Fabrikstellen, weniger Emission, größere
   Hochhäuser, Glück, Schichtlänge, Stau, Bahntempo, Einwohner je Bauer, Lager,
   Kraftwerksleistung, Stromverbrauch, Müll, Dürre und mehr. Was erst mit späteren
@@ -509,10 +524,11 @@ mehrere Städte über die Einrichtungsseite laufen.
   Jede Stadt hat ihre eigene Karte und ist unter `/stadt/<nr>/` zu sehen; oben neben dem
   Namen schaltet eine Auswahl zwischen den Städten um.
 - **Folgestadt:** Ab 50 Reisenden (Auswanderer aller Städte) zeigt die Seite einen
-  Vorschlag zum Bestätigen: Name „Neu-<Herkunftsstadt>“, Wirtschaftsart der meisten
+  Vorschlag zum Bestätigen; mit dem Schalter „Folgestädte automatisch gründen“ entsteht sie
+  ohne Eingabe, sobald ein Platz frei ist (Standard: bestätigen). Vorschlag: Name „Neu-<Herkunftsstadt>“, Wirtschaftsart der meisten
   Reisenden, Startsteuer als Mittel der Herkunftsstädte (auf 5 % gerundet). Forschung, die
   alle Herkunftsstädte haben, ist sofort fertig; jede andere Stufe bringt die Hälfte ihrer
-  Kosten als Vorrat mit. Die Reisenden behalten Alter, Lebenszeit, Eigenschaften, Partner
+  Kosten als Vorrat mit. Die Forschungswahl folgt den meisten Herkunftsstädten. Die Reisenden behalten Alter, Lebenszeit, Eigenschaften, Partner
   und Familie und ziehen als Haushalte ein; der Stadtrat wird gleich gewählt. Ist die
   Obergrenze der Städte erreicht, nennt die Seite den Grund.
 - **Kennwort:** Vor dem ersten Start ist die Seite offen, danach braucht jede Änderung
@@ -578,7 +594,8 @@ Die Umgebungsvariablen sind nur die Vorbelegung; die Seite speichert ihre Werte 
 | `FORSCHUNG_PUNKTE_PRO_ANGESTELLTEM` | `1` | Forschungspunkte je Angestelltem und Tag (0,1–10) |
 | `FORSCHUNG_GRUNDKOSTEN` | `100` | Stufe n kostet n × Grundkosten (10–10000) |
 | `FORSCHUNG_QUER_AUFSCHLAG_PROZENT` | `20` | Aufschlag für Stufen mit Querverknüpfung |
-| `FORSCHUNG_AUTO_WAHL_TAGE` | `3` | ohne Wahl nimmt die Stadt nach so vielen Tagen die günstigste Stufe (0 = nie) |
+| `FORSCHUNG_AUTO_WAHL_TAGE` | `3` | nur bei Wahl von Hand: ohne Wahl nimmt die Stadt nach so vielen Tagen die günstigste Stufe (0 = nie) |
+| `FORSCHUNGSWAHL` | `buergermeister` | Vorbelegung „Forschung wählt“ auf der Einrichtungsseite: `einwohner`, `buergermeister` oder `hand` |
 | `FORSCHUNG_SCHLUESSEL` | leer | gesetzt: Forschung lässt sich nur mit diesem Schlüssel wählen |
 | `SEED` | zufällig | feste Zufallszahl für eine reproduzierbare Karte und reproduzierbares Wetter |
 | `PORT` | `8080` | Port des Webservers (mit Docker: in `.env` der Port am Rechner) |
@@ -890,6 +907,7 @@ src/sim/catalog.rs           Gebäudekatalog: Schlüssel, Quader, Baukosten, Fun
 src/sim/supply.rs            Versorgung: Nahrung, Lager, Wasser, Abwasser, Strom, Müll
 src/sim/tech.rs              Technologiebaum: 83 Stufen, Querverknüpfungen, Kosten, Wirkungen
 src/sim/research.rs          Forschungszentrum, Forschungspunkte, Auswahl, freigeschaltete Gebäude
+src/sim/steering.rs          Selbststeuerung: Forschungswahl durch Einwohner oder Bürgermeister
 src/sim/migration.rs         Folgestadt: Reisende übernehmen, Forschung zusammenführen
 src/sim/life.rs              Einwohnerleben: Eigenschaften, Lebensphasen, Haushalte, Schule, Ehe, Geburt, Adoption, Auswanderung, Endauswertung
 src/sim/social.rs            Beziehungen: Nähe, Treffen, Freundschaften, Partnerwahl

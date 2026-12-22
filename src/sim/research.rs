@@ -2,14 +2,16 @@
 //! Abschluss und freigeschaltete Gebäude. Der Baum selbst steht in `tech`.
 //!
 //! Abrechnung einmal am Tag: Punkte = Angestellte × Punkte je Angestelltem ×
-//! (1 + Tempo-Bonus). Ohne gewählte Forschung fließen die Punkte in den Vorrat;
-//! nach `FORSCHUNG_AUTO_WAHL_TAGE` Tagen ohne Wahl nimmt die Stadt die günstigste
-//! freie Stufe. Wer wechselt, verliert keine Punkte (Annahme): bisherige Punkte
-//! und Vorrat gehen in die neue Forschung.
+//! (1 + Tempo-Bonus). Wer wählt, legt die Selbststeuerung fest (`steering`, B10):
+//! Einwohner und Bürgermeister wählen sofort, sobald nichts läuft. Bei der Wahl von
+//! Hand fließen die Punkte ohne Wahl in den Vorrat; nach `FORSCHUNG_AUTO_WAHL_TAGE`
+//! Tagen nimmt die Stadt die günstigste freie Stufe. Wer wechselt, verliert keine
+//! Punkte (Annahme): bisherige Punkte und Vorrat gehen in die neue Forschung.
 
 use super::catalog::{self, Art};
 use super::model::*;
 use super::population::{address, RES_STREETS};
+use super::steering::Forschungswahl;
 use super::tech::{self, Stage, Ziel};
 use super::work::IND_STREETS;
 use super::world::{DISTRICTS, IND_DISTRICTS, RES_DISTRICTS};
@@ -38,6 +40,12 @@ pub struct Research {
     pub ohne_wahl_tage: u32,
     /// Punkte der letzten Tagesabrechnung
     pub zuletzt: f64,
+    /// Wer wählt (beim Gründen festgelegt, B10); ältere Stände nehmen die Einstellung
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wahl: Option<Forschungswahl>,
+    /// Begründung der letzten Wahl durch die Stadt
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub begruendung: Option<String>,
     /// Summe der Wirkungen aller erforschten Stufen (wird beim Laden neu berechnet)
     #[serde(skip)]
     pub wirkung: HashMap<Ziel, f64>,
@@ -289,6 +297,9 @@ impl Simulation {
 
     /// Tagesabrechnung der Forschung.
     pub(crate) fn research_day(&mut self) {
+        if self.research.aktiv.is_none() {
+            self.choose_research_itself();
+        }
         let staff = self.research_center().map_or(0, |b| b.arbeiter.len());
         let base = staff as f64 * self.cfg.forschung_punkte;
         match self.research.aktiv.as_deref().and_then(tech::get) {
@@ -326,8 +337,33 @@ impl Simulation {
             .map(|s| s.id.to_string())
     }
 
+    /// Wahl über Ansicht oder API: nur, wenn die Stadt von Hand gesteuert wird.
+    pub fn select_by_hand(&mut self, id: &str) -> Result<(), String> {
+        match self.forschungswahl() {
+            Forschungswahl::Hand => self.select_research(id, false),
+            w => Err(format!(
+                "In dieser Stadt wählt die Forschung: {} (beim Gründen festgelegt)",
+                w.name()
+            )),
+        }
+    }
+
+    /// Wahl der Stadt selbst mit Begründung im Ereignislog.
+    pub(crate) fn select_with_reason(&mut self, id: &str, text: String) -> Result<(), String> {
+        self.select_inner(id, text)
+    }
+
     /// Wählt die nächste Forschung. Fehler als Text für Browser und API.
     pub fn select_research(&mut self, id: &str, auto: bool) -> Result<(), String> {
+        let how = if auto {
+            "Forschung automatisch gewählt"
+        } else {
+            "Forschung gewählt"
+        };
+        self.select_inner(id, format!("{how}: {}", tech::label(id)))
+    }
+
+    fn select_inner(&mut self, id: &str, meldung: String) -> Result<(), String> {
         let st = tech::get(id).ok_or_else(|| format!("Unbekannte Forschung „{id}“"))?;
         if self.research.has(id) {
             return Err(format!("{} ist schon erforscht", tech::label(id)));
@@ -347,12 +383,7 @@ impl Simulation {
         r.punkte += std::mem::take(&mut r.vorrat);
         r.aktiv = Some(id.to_string());
         r.ohne_wahl_tage = 0;
-        let how = if auto {
-            "Forschung automatisch gewählt"
-        } else {
-            "Forschung gewählt"
-        };
-        self.announce(Kat::Forschung, format!("{how}: {}", tech::label(id)));
+        self.announce(Kat::Forschung, meldung);
         if !self.check_research() {
             self.emit_research();
         }
@@ -383,7 +414,10 @@ impl Simulation {
         );
         self.apply_research(&before);
         self.plan_research();
-        self.emit_research();
+        // Einwohner und Bürgermeister wählen sofort weiter (B10)
+        if !self.choose_research_itself() {
+            self.emit_research();
+        }
         true
     }
 
@@ -496,6 +530,13 @@ impl Simulation {
             "zweige": zweige,
             "schluessel": self.cfg.forschung_schluessel.is_some(),
             "autoWahlTage": self.cfg.forschung_auto_wahl_tage,
+            "wahl": {
+                "art": self.forschungswahl().key(),
+                "name": self.forschungswahl().name(),
+                "jetzt": self.wer_waehlt().key(),
+                "jetztName": self.wer_waehlt().name(),
+                "begruendung": self.research.begruendung,
+            },
         })
     }
 }

@@ -87,6 +87,8 @@ function vorlagenAnzeigen() {
   const n = Number($('startStaedte').value);
   const wahl = view.wirtschaften
     .map((w) => `<option value="${w.key}">${esc(w.name)}</option>`).join('');
+  const forschung = view.forschungswahlen
+    .map((w) => `<option value="${w.key}">${esc(w.name)}</option>`).join('');
   $('vorlagen').innerHTML = e.vorlagen.slice(0, n).map((v, i) => `
     <div class="vorlage" data-i="${i}">
       <h3>Stadt ${i + 1}</h3>
@@ -94,6 +96,9 @@ function vorlagenAnzeigen() {
         <input type="text" id="v${i}name" data-f="name" maxlength="40" value="${esc(v.name)}"></div>
       <div class="feld"><label for="v${i}wirtschaft">Wirtschaftsart</label>
         <select id="v${i}wirtschaft" data-f="wirtschaft">${wahl}</select></div>
+      <div class="feld"><label for="v${i}forschungswahl">Forschung wählt</label>
+        <select id="v${i}forschungswahl" data-f="forschungswahl">${forschung}</select>
+        <div class="sub">Ohne Stadtrat (unter 20 Einwohnern) stimmen immer die Einwohner ab.</div></div>
       <div class="zwei">
         <div class="feld"><label for="v${i}einwohner">Starteinwohner</label>
           <input type="number" id="v${i}einwohner" data-f="einwohner" min="50" step="10" value="${v.einwohner}"></div>
@@ -103,7 +108,10 @@ function vorlagenAnzeigen() {
           <input type="number" id="v${i}steuer" data-f="steuer" min="0" max="60" step="5" value="${v.steuer}"></div>
       </div>
     </div>`).join('');
-  e.vorlagen.slice(0, n).forEach((v, i) => { $(`v${i}wirtschaft`).value = v.wirtschaft; });
+  e.vorlagen.slice(0, n).forEach((v, i) => {
+    $(`v${i}wirtschaft`).value = v.wirtschaft;
+    $(`v${i}forschungswahl`).value = v.forschungswahl || 'buergermeister';
+  });
   leistungAnzeigen();
 }
 
@@ -145,6 +153,7 @@ function render() {
   $('maxStaedteSub').textContent = view.gegruendet
     ? 'kann nur steigen; Folgestädte entstehen durch Auswanderung'
     : 'Startstädte plus Folgestädte durch Auswanderung';
+  $('folgeAuto').checked = !!e.folgestaedteAutomatisch;
   $('einstellungenAktionen').hidden = !laufen && !view.gegruendet;
 
   $('gruendung').hidden = laufen;
@@ -220,8 +229,10 @@ function folgestadtAnzeigen() {
   const v = f.vorschlag;
   const wahl = view.wirtschaften
     .map((w) => `<option value="${w.key}"${w.key === v?.wirtschaft ? ' selected' : ''}>${esc(w.name)}</option>`).join('');
-  if (!f.bereit) {
+  const auto = view.einstellungen.folgestaedteAutomatisch;
+  if (!f.bereit || auto) {
     box.innerHTML = `<div class="folge"><strong>Folgestadt:</strong> ${zahl(f.reisende)} von ${zahl(f.noetig)} Reisenden warten.
+      ${auto ? '<div class="sub">Sie wird automatisch gegründet, sobald genug Reisende warten und ein Platz frei ist.</div>' : ''}
       ${f.grund ? `<div class="sub">${esc(f.grund)}</div>` : ''}</div>`;
     return;
   }
@@ -243,6 +254,7 @@ function folgestadtAnzeigen() {
     wirtschaft: $('fWirtschaft').value,
     bloecke: Number($('fBloecke').value),
     steuer: Number($('fSteuer').value),
+    forschungswahl: v.forschungswahl,
   }, 'Folgestadt gegründet.');
 }
 
@@ -308,6 +320,7 @@ function leistung() {
     ramMb: Number($('ram').value),
     speicherMinuten: Number($('speicher').value),
     maxStaedte: Number($('maxStaedte').value),
+    folgestaedteAutomatisch: $('folgeAuto').checked,
   };
 }
 

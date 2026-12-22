@@ -81,6 +81,9 @@ pub struct Config {
     pub forschung_auto_wahl_tage: u32,
     /// Ist er gesetzt, braucht die Wahl über die API diesen Schlüssel.
     pub forschung_schluessel: Option<String>,
+    /// Wer die Forschung wählt (`FORSCHUNGSWAHL`: einwohner, buergermeister, hand);
+    /// die Einrichtungsseite legt es je Stadt fest (B10).
+    pub forschungswahl: crate::sim::steering::Forschungswahl,
 
     // Einrichtungsseite und Speichern (B8); die Werte sind nur die Vorbelegung,
     // die Seite speichert ihre eigenen in `<daten>/einstellungen.json`.
@@ -227,6 +230,13 @@ impl Config {
             forschung_auto_wahl_tage: num("FORSCHUNG_AUTO_WAHL_TAGE", 3.0, 0.0, 30.0).round()
                 as u32,
             forschung_schluessel: (!schluessel.is_empty()).then_some(schluessel),
+            forschungswahl: {
+                let t = text("FORSCHUNGSWAHL", "buergermeister");
+                crate::sim::steering::Forschungswahl::parse(&t).unwrap_or_else(|| {
+                    eprintln!("[config] FORSCHUNGSWAHL=\"{t}\" unbekannt (einwohner|buergermeister|hand), verwende buergermeister");
+                    crate::sim::steering::Forschungswahl::Buergermeister
+                })
+            },
 
             ram_mb: get("ARBEITSSPEICHER_MB")
                 .filter(|s| !s.trim().is_empty())
@@ -350,6 +360,14 @@ mod tests {
             assert_eq!(c.forschung_aufschlag_prozent, 20.0);
             assert_eq!(c.forschung_auto_wahl_tage, 3);
             assert_eq!(c.forschung_schluessel, None);
+            assert_eq!(
+                c.forschungswahl,
+                crate::sim::steering::Forschungswahl::Buergermeister
+            );
+            assert_eq!(
+                cfg(&[("FORSCHUNGSWAHL", "Einwohner")]).forschungswahl,
+                crate::sim::steering::Forschungswahl::Einwohner
+            );
             let c = cfg(&[
                 ("FORSCHUNG_AUTO_WAHL_TAGE", "99"),
                 ("FORSCHUNG_PUNKTE_PRO_ANGESTELLTEM", "0"),

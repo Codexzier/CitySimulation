@@ -8,6 +8,7 @@ use crate::server::http::{send_json, to_json, AppState};
 use crate::server::settings::{einwohner_fuer, Aenderung, GRUND_MB, KB_JE_EINWOHNER};
 use crate::server::storage::list_saves;
 use crate::sim::economy::System;
+use crate::sim::steering::FORSCHUNGSWAHLEN;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::{HeaderMap, Response, StatusCode};
@@ -48,6 +49,10 @@ pub fn setup_view(st: &AppState) -> Value {
     .iter()
     .map(|s| json!({ "key": s.key(), "name": s.name() }))
     .collect();
+    let forschungswahlen: Vec<Value> = FORSCHUNGSWAHLEN
+        .iter()
+        .map(|w| json!({ "key": w.key(), "name": w.name() }))
+        .collect();
     json!({
         "gegruendet": gegruendet,
         "kennwortGesetzt": kennwort,
@@ -63,6 +68,7 @@ pub fn setup_view(st: &AppState) -> Value {
         "speicher": welt.speicherstand(),
         "spielstaende": list_saves(&welt.data_dir),
         "wirtschaften": wirtschaften,
+        "forschungswahlen": forschungswahlen,
         "apiSchluessel": welt.cfg.api_schluessel.is_some(),
         "folgestadt": welt.folgestadt(),
     })

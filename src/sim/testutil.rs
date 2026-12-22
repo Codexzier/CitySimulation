@@ -12,6 +12,8 @@ pub(crate) fn cfg(seed: u32) -> Config {
         zuzug_modus: crate::config::ZuzugModus::Stuendlich,
         // ohne Konjunktur, Forschungs- und Emissionsfaktoren wie vor der Wirtschaft
         wirtschaft: crate::sim::economy::System::Kommunismus,
+        // Forschung wie vor der Selbststeuerung (B10); deren Tests stellen sie selbst ein
+        forschungswahl: crate::sim::steering::Forschungswahl::Hand,
         ..Config::default()
     }
 }

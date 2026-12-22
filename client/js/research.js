@@ -69,9 +69,14 @@ export class ResearchPanel {
     if (!st) return;
     const home = st.angestellte - st.vorOrt;
     const team = `${fmt(st.angestellte)} Angestellte (${fmt(st.vorOrt)} vor Ort${home > 0 ? `, ${fmt(home)} im Homeoffice` : ''})`;
-    const auto = this.tree?.autoWahlTage ? ` Ohne Wahl nimmt die Stadt nach ${this.tree.autoWahlTage} Tagen die günstigste Stufe.` : '';
+    const wahl = this.tree?.wahl;
+    const vonHand = !wahl || wahl.jetzt === 'hand';
+    const auto = vonHand
+      ? (this.tree?.autoWahlTage ? ` Ohne Wahl nimmt die Stadt nach ${this.tree.autoWahlTage} Tagen die günstigste Stufe.` : '')
+      : ` Die nächste Forschung wählt: ${escapeHtml(wahl.jetztName)}.`;
+    const grund = !vonHand && wahl.begruendung ? `<br><span class="sub">${escapeHtml(wahl.begruendung)}</span>` : '';
     $('forschungStand').innerHTML = st.aktiv
-      ? `<b>${escapeHtml(st.aktiv)}</b>: ${fmt(st.punkte)} von ${fmt(st.kosten)} Punkten · ${fmt(st.punkteTag)} Punkte je Tag · ${team} · ${fmt(st.erforscht)} von ${fmt(st.gesamt)} erforscht`
+      ? `<b>${escapeHtml(st.aktiv)}</b>: ${fmt(st.punkte)} von ${fmt(st.kosten)} Punkten · ${fmt(st.punkteTag)} Punkte je Tag · ${team} · ${fmt(st.erforscht)} von ${fmt(st.gesamt)} erforscht${vonHand ? '' : ` · gewählt von: ${escapeHtml(wahl.jetztName)}`}${grund}`
       : `<b>Keine Forschung gewählt.</b> Die Punkte gehen in den Vorrat (${fmt(st.vorrat)}).${auto} ${team} · ${fmt(st.erforscht)} von ${fmt(st.gesamt)} erforscht`;
   }
 
@@ -129,7 +134,11 @@ export class ResearchPanel {
     html += row('Schaltet frei', s.gebaeude ? escapeHtml(s.gebaeude) : '');
     html += row('Hinweis', s.wartet.length ? `Ein Teil wirkt erst mit ${s.wartet.map(escapeHtml).join(' und ')}.` : '');
     html += '</dl>';
-    if (s.status === 'waehlbar') {
+    const vonHand = !this.tree.wahl || this.tree.wahl.art === 'hand';
+    if (s.status === 'waehlbar' && !vonHand) {
+      html += `<p class="sub">In dieser Stadt wählt die Forschung: ${escapeHtml(this.tree.wahl.name)} (beim Gründen festgelegt).</p>`;
+    }
+    if (s.status === 'waehlbar' && vonHand) {
       if (this.tree.schluessel) {
         const key = localStorage.getItem('forschungSchluessel') || '';
         html += `<label class="schluessel">Forschungsschlüssel <input id="forschungKey" type="password" value="${escapeHtml(key)}" autocomplete="off"></label>`;

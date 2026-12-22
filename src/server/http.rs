@@ -394,7 +394,7 @@ async fn forschung_wahl(CityRef(city): CityRef, headers: HeaderMap, body: Bytes)
                 ));
             }
         }
-        sim.select_research(wahl.id.trim(), false)
+        sim.select_by_hand(wahl.id.trim())
             .map(|()| to_json(&sim.research_view()))
             .map_err(|e| (StatusCode::CONFLICT, e))
     })

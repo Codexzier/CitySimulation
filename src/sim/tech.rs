@@ -414,6 +414,15 @@ pub fn label(id: &str) -> String {
     }
 }
 
+/// Zahl der Stufen, die diese Stufe voraussetzen: die Folgestufe der eigenen Linie und
+/// alle Querverknüpfungen auf sie (Selbststeuerung B10: „öffnet die meisten Stufen“).
+pub fn oeffnet(id: &str) -> usize {
+    STAGES
+        .iter()
+        .filter(|s| s.vorgaenger().as_deref() == Some(id) || s.braucht.contains(&id))
+        .count()
+}
+
 /// Stufen, die jetzt gewählt werden können.
 pub fn available(done: &HashSet<&str>) -> Vec<&'static Stage> {
     STAGES
@@ -683,6 +692,32 @@ mod tests {
         fn last_stage_feeds_a_sixth_of_the_maximum() {
             assert!((einwohner_je_bauer(8, 5000.0) - 833.33).abs() < 0.01);
             assert_eq!(einwohner_je_bauer(8, 600.0), 250.0);
+        }
+    }
+
+    mod oeffnet {
+        use super::*;
+
+        #[test]
+        fn counts_the_next_stage_and_cross_links() {
+            // T1 öffnet T2 und alle Stufen, die T1 als Querverknüpfung brauchen
+            let quer = STAGES.iter().filter(|s| s.braucht.contains(&"T1")).count();
+            assert_eq!(oeffnet("T1"), 1 + quer);
+        }
+
+        #[test]
+        fn the_last_stage_of_a_line_opens_only_cross_links() {
+            let last = STAGES
+                .iter()
+                .filter(|s| s.linie == "T")
+                .max_by_key(|s| s.nr)
+                .unwrap();
+            let quer = STAGES
+                .iter()
+                .filter(|s| s.braucht.contains(&last.id))
+                .count();
+            assert_eq!(oeffnet(last.id), quer);
+            assert_eq!(oeffnet("gibt-es-nicht"), 0);
         }
     }
 

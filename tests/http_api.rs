@@ -10,6 +10,7 @@ use citysimulation::server::web::StaticFiles;
 use citysimulation::server::welt::Welt;
 use citysimulation::sim::life::Reisender;
 use citysimulation::sim::model::Familienstand;
+use citysimulation::sim::steering::Forschungswahl;
 use citysimulation::sim::{FixedClock, Simulation};
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -43,10 +44,15 @@ fn empty_world(cfg: &Config, data_dir: &std::path::Path) -> Arc<Welt> {
 }
 
 fn app(name: &str) -> TestApp {
+    app_with(name, Forschungswahl::Hand)
+}
+
+fn app_with(name: &str, forschungswahl: Forschungswahl) -> TestApp {
     let cfg = Config {
         seed: Some(42),
         stadt_name: "Teststadt".into(),
         start_einwohner: 8,
+        forschungswahl,
         ..Config::default()
     };
     let data_dir = std::env::temp_dir().join(format!("citysim-api-{name}-{}", std::process::id()));
@@ -254,6 +260,23 @@ async fn research_choice_is_checked_and_applied() {
     assert_eq!(
         app.sim.lock().unwrap().research.aktiv.as_deref(),
         Some("M1")
+    );
+}
+
+#[tokio::test]
+async fn manual_research_choice_is_refused_when_the_city_decides() {
+    let app = app_with("forschung-selbst", Forschungswahl::Buergermeister);
+    let res = post(&app, "/api/forschung/wahl", r#"{"id":"M1"}"#).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    assert!(json(res).await["fehler"]
+        .as_str()
+        .unwrap()
+        .contains("Bürgermeister"));
+    let v = json(call(&app, "/api/forschung", &[]).await).await;
+    assert_eq!(v["wahl"]["art"], "buergermeister");
+    assert_eq!(
+        v["wahl"]["jetzt"], "einwohner",
+        "8 Einwohner haben keinen Rat"
     );
 }
 

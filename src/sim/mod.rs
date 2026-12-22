@@ -24,6 +24,7 @@ pub mod routine;
 pub mod social;
 pub mod state;
 pub mod stats;
+pub mod steering;
 pub mod supply;
 pub mod tech;
 pub mod tempo;
@@ -287,7 +288,10 @@ impl Simulation {
         }
         self.supply = supply::Supply::default();
         self.plan_supply();
-        self.research = research::Research::default();
+        self.research = research::Research {
+            wahl: Some(self.cfg.forschungswahl),
+            ..research::Research::default()
+        };
         self.plan_research();
         self.life = life::Life::default();
         self.social = social::Social::default();
@@ -308,6 +312,8 @@ impl Simulation {
         self.start_supply();
         // Wirtschaft: Kasse, Preise und Gebäudezustand der neuen Stadt
         self.start_economy();
+        // Lage für den ersten Tag erst jetzt messen: Lager und Kasse sind gefüllt
+        self.politics.lage = self.measure_politics();
         self.world.update_roads();
         self.update_weather();
         self.outbox.clear();

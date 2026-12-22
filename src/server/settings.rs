@@ -7,6 +7,7 @@
 
 use crate::config::Config;
 use crate::sim::economy::System;
+use crate::sim::steering::Forschungswahl;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -152,6 +153,13 @@ pub struct Vorlage {
     pub bloecke: u32,
     /// Einkommensteuer zum Start in % (0–60, Schritte von 5)
     pub steuer: u32,
+    /// Wer die Forschung wählt: einwohner, buergermeister oder hand (B10)
+    #[serde(default = "forschungswahl_vorgabe")]
+    pub forschungswahl: String,
+}
+
+fn forschungswahl_vorgabe() -> String {
+    Forschungswahl::default().key().to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -173,6 +181,9 @@ pub struct Einstellungen {
     /// TFT-Anzeige am Pi: Standby oder Bildschirmschoner
     #[serde(default)]
     pub tft: TftEinstellungen,
+    /// Folgestädte ohne Bestätigung gründen (B10, Rückfrage R7; Standard bestätigen)
+    #[serde(default)]
+    pub folgestaedte_automatisch: bool,
 }
 
 fn massstab_vorgabe() -> f64 {
@@ -192,6 +203,7 @@ pub struct Aenderung {
     pub massstab_m: Option<f64>,
     pub vorlagen: Option<Vec<Vorlage>>,
     pub tft: Option<TftEinstellungen>,
+    pub folgestaedte_automatisch: Option<bool>,
 }
 
 impl Einstellungen {
@@ -207,6 +219,7 @@ impl Einstellungen {
             einwohner: cfg.start_einwohner as u32,
             bloecke: cfg.stadt_bloecke as u32,
             steuer: (cfg.start_steuer * 100.0).round() as u32,
+            forschungswahl: cfg.forschungswahl.key().to_string(),
         };
         let mut e = Self {
             cpu_prozent: cfg.cpu_limit_prozent,
@@ -218,6 +231,7 @@ impl Einstellungen {
             massstab_m: massstab_vorgabe(),
             vorlagen: (0..START_STAEDTE_MAX as usize).map(vorlage).collect(),
             tft: TftEinstellungen::default(),
+            folgestaedte_automatisch: false,
         };
         e.begrenzen(ram);
         e
@@ -253,6 +267,7 @@ impl Einstellungen {
                 einwohner: 500,
                 bloecke: 10,
                 steuer: 10,
+                forschungswahl: forschungswahl_vorgabe(),
             });
         }
         self.vorlagen.truncate(START_STAEDTE_MAX as usize);
@@ -270,6 +285,10 @@ impl Einstellungen {
             v.einwohner = v.einwohner.clamp(EINWOHNER_MIN, max_ew.min(2000));
             v.bloecke = v.bloecke.clamp(6, 16);
             v.steuer = ((v.steuer.min(60) as f64 / 5.0).round() * 5.0) as u32;
+            v.forschungswahl = Forschungswahl::parse(&v.forschungswahl)
+                .unwrap_or_default()
+                .key()
+                .to_string();
         }
     }
 
@@ -333,6 +352,9 @@ impl Einstellungen {
         }
         if let Some(v) = a.tft {
             neu.tft = v;
+        }
+        if let Some(v) = a.folgestaedte_automatisch {
+            neu.folgestaedte_automatisch = v;
         }
         neu.begrenzen(ram);
         // die Obergrenze bleibt mindestens bei den laufenden Städten
@@ -502,6 +524,33 @@ mod tests {
             assert_eq!(e.cpu_prozent, 90.0);
             assert_eq!(e.ram_mb, 500.0);
             assert_eq!(e.speicher_minuten, 1);
+        }
+    }
+
+    mod forschungswahl {
+        use super::*;
+
+        #[test]
+        fn default_is_the_mayor_and_unknown_values_fall_back() {
+            let mut e = base();
+            assert_eq!(e.vorlagen[0].forschungswahl, "buergermeister");
+            e.vorlagen[1].forschungswahl = "Einwohner".into();
+            e.vorlagen[2].forschungswahl = "Los".into();
+            e.begrenzen(ram());
+            assert_eq!(e.vorlagen[1].forschungswahl, "einwohner");
+            assert_eq!(e.vorlagen[2].forschungswahl, "buergermeister");
+        }
+
+        #[test]
+        fn old_settings_file_gets_mayor_and_confirmation() {
+            let mut v = serde_json::to_value(base()).unwrap();
+            v.as_object_mut().unwrap().remove("folgestaedteAutomatisch");
+            for t in v["vorlagen"].as_array_mut().unwrap() {
+                t.as_object_mut().unwrap().remove("forschungswahl");
+            }
+            let e: Einstellungen = serde_json::from_value(v).unwrap();
+            assert!(!e.folgestaedte_automatisch);
+            assert_eq!(e.vorlagen[0].forschungswahl, "buergermeister");
         }
     }
 
