@@ -4,7 +4,8 @@
 //! Jede Stadt hat eine eigene Simulation (eigene Karte) und einen eigenen
 //! Live-Datenstrom. Ein Takt-Thread rechnet alle Städte nacheinander (`Takt`).
 //! Die CPU-Grenze der Einrichtungsseite gilt für alle Städte zusammen; jede Stadt
-//! bekommt den gleichen Anteil, ebenso von der Höchstzahl an Einwohnern.
+//! bekommt den gleichen Anteil. Die Höchstzahl an Einwohnern folgt aus dem Speicher,
+//! immer auf mindestens 8 Städte geteilt (Baustein B17).
 //!
 //! Speichern: ein Stand enthält alle Städte. Schlägt das Speichern fehl, pausieren
 //! alle Städte sofort und es gibt keine weiteren Speicherversuche, bis auf der
@@ -455,7 +456,8 @@ impl Welt {
         e.speichern(&self.data_dir)
     }
 
-    /// CPU-Grenze und Höchstzahl je Stadt; mit mehreren Städten ist das Test-Tempo aus.
+    /// CPU-Grenze je Stadt (geteilt durch die laufenden Städte) und Höchstzahl je Stadt
+    /// (Speicher geteilt durch mindestens 8 Städte); mit mehreren Städten ist das Test-Tempo aus.
     pub fn apply_limits(&self) {
         let e = self.einstellungen();
         let staedte = self.staedte();
@@ -464,7 +466,7 @@ impl Welt {
             let mut sim = lock(&s.sim);
             sim.cfg.cpu_limit_prozent = e.cpu_prozent / f64::from(n);
             sim.cfg.client_limit_prozent = e.cpu_prozent;
-            sim.cfg.max_einwohner = e.max_einwohner_je_stadt(n);
+            sim.cfg.max_einwohner = e.max_einwohner_je_stadt();
             // an der Obergrenze der Städte wandert niemand mehr aus
             sim.cfg.auswandern = n < e.max_staedte;
             let test_tempo = self.cfg.test_tempo && n == 1;
@@ -805,8 +807,24 @@ mod tests {
             for s in w.staedte() {
                 let sim = lock(&s.sim);
                 assert_eq!(sim.cfg.cpu_limit_prozent, e.cpu_prozent / 2.0);
-                assert_eq!(sim.cfg.max_einwohner, e.max_einwohner_je_stadt(2));
+                assert_eq!(sim.cfg.max_einwohner, e.max_einwohner_je_stadt());
             }
+        }
+
+        #[test]
+        fn a_further_city_keeps_the_population_cap_of_the_others() {
+            let w = welt("cap");
+            gruende(&w, 1);
+            let vorher = lock(&w.stadt(None).unwrap().sim).cfg.max_einwohner;
+            let mut c = w.city_config(&w.einstellungen().vorlagen[1], 2);
+            c.start_einwohner = 8;
+            let mut sim = crate::sim::testutil::quiet_sim(c);
+            sim.init(None);
+            w.add(sim);
+            for s in w.staedte() {
+                assert_eq!(lock(&s.sim).cfg.max_einwohner, vorher);
+            }
+            assert_eq!(vorher, w.einstellungen().max_einwohner_je_stadt());
         }
 
         #[test]

@@ -499,7 +499,8 @@ mehrere Städte über die Einrichtungsseite laufen.
 - **Leistung:** CPU-Auslastung 10–90 % für alle Städte zusammen (jede Stadt bekommt den
   gleichen Anteil), Arbeitsspeicher vom Minimum (100 MB) bis zum freien Speicher beim Start
   abzüglich 100 MB Reserve, höchstens `mem_limit`. Daraus folgt die Höchstzahl an Einwohnern
-  (etwa 10 KB je Einwohner nach 30 MB Grundbedarf, geteilt durch die laufenden Städte).
+  (etwa 5 KB je Einwohner nach 30 MB Grundbedarf, immer geteilt durch 8 Städte, bei einer
+  Obergrenze von 9 durch 9; eine neue Folgestadt senkt die Grenze der anderen also nicht).
 - **Speichern:** Intervall 1–240 Minuten, Liste der letzten 10 Stände mit Datum, Tag und
   Einwohnern; „Laden“ speichert vorher den aktuellen Stand. „Alle Städte beenden und neu
   gründen“ speichert ebenfalls vorher. Nach einem Speicherfehler steht oben „Fortsetzen“.

@@ -71,11 +71,14 @@ function leistungAnzeigen() {
   const ram = Number($('ram').value);
   $('ramWert').textContent = `${zahl(ram)} MB`;
   const ew = einwohnerFuer(ram);
-  $('ramSub').textContent = `Reicht für etwa ${zahl(ew)} Einwohner`
-    + (n > 1 ? ` (je Stadt ${zahl(Math.floor(ew / n))})` : '')
+  // immer auf mindestens 8 Städte geteilt (bei Obergrenze 9 durch 9)
+  const teiler = Math.max(8, Number($('maxStaedte').value) || 1);
+  const jeStadt = Math.min(100000, Math.floor(ew / teiler));
+  $('ramSub').textContent = `Reicht für etwa ${zahl(ew)} Einwohner, je Stadt ${zahl(jeStadt)}`
+    + ` (geteilt durch ${teiler} Städte)`
     + `. Bereich ${zahl(view.ram.minMb)}–${zahl(view.ram.maxMb)} MB (freier Speicher beim Start abzüglich 100 MB Reserve).`;
   for (const inp of document.querySelectorAll('.vorlage input[data-f="einwohner"]')) {
-    inp.max = Math.min(2000, Math.floor(ew / Number($('startStaedte').value)));
+    inp.max = Math.min(2000, jeStadt);
   }
 }
 
@@ -291,6 +294,7 @@ function reiter(name) {
 for (const r of document.querySelectorAll('.reiter')) r.addEventListener('click', () => reiter(r.dataset.tab));
 $('cpu').addEventListener('input', leistungAnzeigen);
 $('ram').addEventListener('input', leistungAnzeigen);
+$('maxStaedte').addEventListener('input', leistungAnzeigen);
 $('startStaedte').addEventListener('change', () => {
   view.einstellungen.vorlagen = vorlagenLesen();
   vorlagenAnzeigen();

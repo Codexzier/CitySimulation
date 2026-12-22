@@ -19,8 +19,12 @@ pub const RAM_MIN_MB: f64 = 100.0;
 pub const RAM_RESERVE_MB: f64 = 100.0;
 /// Grundbedarf von Server, Karten und Puffern
 pub const GRUND_MB: f64 = 30.0;
-/// etwa 10 KB je Einwohner mit Reserve (Spezifikation Einwohner)
-pub const KB_JE_EINWOHNER: f64 = 10.0;
+/// Speicher je Einwohner mit Reserve: gemessen rund 2,2 KB samt Gebäuden (22.12.2026),
+/// dazu Verlauf, Datenströme und der Spielstand als Text beim Speichern (Baustein B17)
+pub const KB_JE_EINWOHNER: f64 = 5.0;
+/// Der Speicher wird immer auf mindestens so viele Städte aufgeteilt, damit auch
+/// Folgestädte noch hineinpassen (Baustein B17, Rückfrage R28)
+pub const TEILER_STAEDTE: u32 = 8;
 pub const SPEICHER_MIN: i64 = 1;
 pub const SPEICHER_MAX: i64 = 240;
 pub const START_STAEDTE_MAX: u32 = 3;
@@ -241,9 +245,7 @@ impl Einstellungen {
             .tft
             .ruhe_minuten
             .clamp(RUHE_MINUTEN_MIN, RUHE_MINUTEN_MAX);
-        let max_ew = self
-            .max_einwohner_je_stadt(self.start_staedte)
-            .max(EINWOHNER_MIN as f64) as u32;
+        let max_ew = self.max_einwohner_je_stadt().max(EINWOHNER_MIN as f64) as u32;
         for name in NAMEN.iter().skip(self.vorlagen.len()) {
             self.vorlagen.push(Vorlage {
                 name: name.to_string(),
@@ -271,9 +273,17 @@ impl Einstellungen {
         }
     }
 
-    /// Höchstzahl je Stadt: Speichergrenze geteilt durch die laufenden Städte.
-    pub fn max_einwohner_je_stadt(&self, staedte: u32) -> f64 {
-        (einwohner_fuer(self.ram_mb) as f64 / staedte.max(1) as f64).clamp(20.0, 100_000.0)
+    /// Durch so viele Städte wird der Speicher geteilt: mindestens 8, bei einer
+    /// Obergrenze von 9 Städten durch 9.
+    pub fn teiler(&self) -> u32 {
+        self.max_staedte.max(TEILER_STAEDTE)
+    }
+
+    /// Höchstzahl je Stadt: Speichergrenze geteilt durch `teiler()`, unabhängig davon,
+    /// wie viele Städte gerade laufen. Eine neue Folgestadt senkt so die Grenze der
+    /// anderen nicht.
+    pub fn max_einwohner_je_stadt(&self) -> f64 {
+        (einwohner_fuer(self.ram_mb) as f64 / f64::from(self.teiler())).clamp(20.0, 100_000.0)
     }
 
     /// Übernimmt eine Änderung. Nach dem ersten Start sinkt die Obergrenze der Städte
@@ -425,18 +435,40 @@ mod tests {
         use super::*;
 
         #[test]
-        fn about_ten_kb_per_resident_after_the_base() {
-            assert_eq!(einwohner_fuer(130.0), 10_240);
+        fn about_five_kb_per_resident_after_the_base() {
+            assert_eq!(einwohner_fuer(130.0), 20_480);
+            assert_eq!(einwohner_fuer(256.0), 46_284);
             assert_eq!(einwohner_fuer(20.0), 0);
+        }
+    }
+
+    mod max_einwohner_je_stadt {
+        use super::*;
+
+        #[test]
+        fn always_split_by_eight_cities() {
+            let mut e = base();
+            e.ram_mb = 256.0;
+            e.max_staedte = 3;
+            assert_eq!(e.max_einwohner_je_stadt(), 46_284.0 / 8.0);
+            e.max_staedte = 8;
+            assert_eq!(e.max_einwohner_je_stadt(), 46_284.0 / 8.0);
         }
 
         #[test]
-        fn split_between_running_cities() {
+        fn split_by_nine_when_nine_cities_are_allowed() {
             let mut e = base();
-            e.ram_mb = 130.0;
-            assert_eq!(e.max_einwohner_je_stadt(1), 10_240.0);
-            assert_eq!(e.max_einwohner_je_stadt(2), 5_120.0);
-            assert_eq!(e.max_einwohner_je_stadt(0), 10_240.0);
+            e.ram_mb = 256.0;
+            e.max_staedte = 9;
+            assert_eq!(e.teiler(), 9);
+            assert_eq!(e.max_einwohner_je_stadt(), 46_284.0 / 9.0);
+        }
+
+        #[test]
+        fn capped_at_one_hundred_thousand() {
+            let mut e = base();
+            e.ram_mb = 16_000.0;
+            assert_eq!(e.max_einwohner_je_stadt(), 100_000.0);
         }
     }
 
