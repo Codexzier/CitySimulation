@@ -10,6 +10,7 @@ pub mod catalog;
 pub mod crime;
 pub mod disaster;
 pub mod economy;
+pub mod daystep;
 pub mod emotes;
 pub mod environment;
 pub mod expansion;
@@ -148,6 +149,12 @@ pub struct Simulation {
     pub(crate) last_death_check: f64,
     /// Tagesabschluss hat eine volle Karte gemeldet: am Ende des Takts wachsen (B17b)
     pub(crate) karte_wachsen: bool,
+    /// Schnellrechnung (B13): ganze Tage ohne Wege und Figuren (`step_day`), nicht gespeichert
+    pub tagesschritt: bool,
+    /// Tagesschritt: erwarteter Anteil der Zeit, den Einwohner zu Hause verbringen
+    pub(crate) zuhause_anteil: f64,
+    /// Tagesschritt: Autopendler, die heute im Stau stehen
+    pub(crate) stau_pendler: Vec<u32>,
 }
 
 impl Simulation {
@@ -221,6 +228,9 @@ impl Simulation {
             next_cycle_hour_at: 0.0,
             last_death_check: 0.0,
             karte_wachsen: false,
+            tagesschritt: false,
+            zuhause_anteil: 1.0,
+            stau_pendler: Vec::new(),
             cfg,
             clock,
             log,

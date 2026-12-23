@@ -246,7 +246,7 @@ impl Simulation {
     }
 
     /// Mit wem `a` in der Gruppe ins Gespräch kommt.
-    fn pick_counterpart(&mut self, a: u32, ids: &[u32]) -> Option<u32> {
+    pub(crate) fn pick_counterpart(&mut self, a: u32, ids: &[u32]) -> Option<u32> {
         let ra = self.residents.get(&a)?;
         if self.seeking(ra) && self.rng.chance(0.4) {
             let ta = self.traits(ra);

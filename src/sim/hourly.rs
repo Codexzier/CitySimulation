@@ -8,6 +8,9 @@ use super::Simulation;
 use crate::config::DAY;
 use crate::util::{clamp, r1, round};
 
+/// Anteil, um den sich die Zufriedenheit je Stunde des Tag-Nacht-Zyklus dem Zielwert nähert
+pub const GLUECK_ANGLEICHEN: f64 = 0.35;
+
 /// Abzug an Zufriedenheit bei vollem Mangel (Annahme; Spezifikation: „Mangel senkt Glück“)
 pub const MANGEL_NAHRUNG: f64 = 20.0;
 pub const MANGEL_WASSER: f64 = 15.0;
@@ -22,8 +25,32 @@ impl Simulation {
             self.update_happiness(*rid);
         }
         self.meetings();
-        // Ruhestand und Arbeitssuche
-        for rid in &ids {
+        self.retire_and_seek_jobs(&ids);
+        if h == 12 {
+            self.job_switching();
+        }
+        if h == 0 {
+            self.new_traffic_cycle();
+        }
+        if h == 3 {
+            self.plan_tram_lines();
+        }
+    }
+
+    /// Neuer Tag-Nacht-Zyklus: Pendlerzahlen merken, Verkehrsanteile abklingen lassen.
+    pub(crate) fn new_traffic_cycle(&mut self) {
+        self.od_prev = std::mem::replace(
+            &mut self.od_car,
+            vec![vec![0.0; DISTRICTS.len()]; DISTRICTS.len()],
+        );
+        self.mode_ema.fuss *= 0.5;
+        self.mode_ema.auto *= 0.5;
+        self.mode_ema.bahn *= 0.5;
+    }
+
+    /// Ruhestand und Arbeitssuche.
+    pub(crate) fn retire_and_seek_jobs(&mut self, ids: &[u32]) {
+        for rid in ids {
             let Some(r) = self.residents.get(rid) else {
                 continue;
             };
@@ -44,25 +71,14 @@ impl Simulation {
                 self.find_job(*rid);
             }
         }
-        if h == 12 {
-            self.job_switching();
-        }
-        if h == 0 {
-            // neuer Tageszyklus: Pendlerzahlen merken
-            self.od_prev = std::mem::replace(
-                &mut self.od_car,
-                vec![vec![0.0; DISTRICTS.len()]; DISTRICTS.len()],
-            );
-            self.mode_ema.fuss *= 0.5;
-            self.mode_ema.auto *= 0.5;
-            self.mode_ema.bahn *= 0.5;
-        }
-        if h == 3 {
-            self.plan_tram_lines();
-        }
     }
 
     pub(crate) fn update_happiness(&mut self, rid: u32) {
+        self.update_happiness_by(rid, GLUECK_ANGLEICHEN);
+    }
+
+    /// Zufriedenheit neu bewerten; `rate` = Anteil, um den sie sich dem Zielwert nähert.
+    pub(crate) fn update_happiness_by(&mut self, rid: u32, rate: f64) {
         let now = self.sim_ms;
         let Some(r) = self.residents.get(&rid) else {
             return;
@@ -188,18 +204,30 @@ impl Simulation {
         }
         let h = clamp(h, 0.0, 100.0);
         self.set_resident(rid, |r| {
-            r.glueck = clamp(r.glueck + (h - r.glueck) * 0.35, 0.0, 100.0)
+            r.glueck = clamp(r.glueck + (h - r.glueck) * rate, 0.0, 100.0)
         });
     }
 
     /// Jede volle Stunde: Wetter, Verlauf, Tagesabschluss.
     pub(crate) fn on_hour(&mut self, t: f64) {
+        self.hour_systems(t, true);
+        self.hour_sample(t);
+    }
+
+    /// Stündliche Rechnung ohne Verlauf; `leben` = auch Bildungswege und Schulen planen.
+    pub(crate) fn hour_systems(&mut self, t: f64, leben: bool) {
         self.update_weather();
         self.supply_hour(t);
         self.disaster_hour();
         self.plan_research();
-        self.life_hour();
-        self.plan_education();
+        if leben {
+            self.life_hour();
+            self.plan_education();
+        }
+    }
+
+    /// Stundenwert für den Verlauf; um Mitternacht der Tagesabschluss.
+    pub(crate) fn hour_sample(&mut self, t: f64) {
         let st = self.compute_stats();
         let v = &st.versorgung;
         let sample = HourSample {

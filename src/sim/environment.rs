@@ -73,18 +73,22 @@ impl Simulation {
                     sources.push((front, kg * dt_h));
                 }
             } else {
-                let home = b
-                    .bewohner
-                    .iter()
-                    .filter(|id| {
-                        self.residents
-                            .get(id)
-                            .map(|r| r.ort == Ort::Home)
-                            .unwrap_or(false)
-                    })
-                    .count();
-                if home > 0 {
-                    sources.push((front, home as f64 * 0.08 * heat * dt_h));
+                // im Tagesschritt sind alle zu Hause gemeldet: erwarteter Anteil statt Zählung
+                let home = if self.tagesschritt {
+                    b.bewohner.len() as f64 * self.zuhause_anteil
+                } else {
+                    b.bewohner
+                        .iter()
+                        .filter(|id| {
+                            self.residents
+                                .get(id)
+                                .map(|r| r.ort == Ort::Home)
+                                .unwrap_or(false)
+                        })
+                        .count() as f64
+                };
+                if home > 0.0 {
+                    sources.push((front, home * 0.08 * heat * dt_h));
                 }
             }
         }
@@ -94,31 +98,37 @@ impl Simulation {
         // Ausbreitung und Abbau (Wind und Regen reinigen die Luft)
         let wet = if w.typ.is_wet() { 0.5 } else { 0.0 };
         let lambda = 0.25 + 0.035 * w.wind + wet;
-        let decay = (-lambda * dt_h).exp() as f32;
+        // lange Schritte (Tagesschritt: eine Stunde) in Teilschritte zerlegen, damit sich
+        // der Rauch so weit ausbreitet wie in vielen kurzen Schritten
+        let teile = (dt_h * 2.0 / 0.18).ceil().max(1.0);
+        let dt_teil = dt_h / teile;
+        let decay = (-lambda * dt_teil).exp() as f32;
+        let a = clamp(dt_teil * 2.0, 0.0, 0.18) as f32;
         let n = self.cells;
-        let p = &self.pollution;
-        let a = clamp(dt_h * 2.0, 0.0, 0.18) as f32;
-        let mut next = vec![0f32; p.len()];
-        for j in 0..n {
-            for i in 0..n {
-                let c = j * n + i;
-                let mut sum = 0.0;
-                if i > 0 {
-                    sum += p[c - 1];
+        for _ in 0..teile as usize {
+            let p = &self.pollution;
+            let mut next = vec![0f32; p.len()];
+            for j in 0..n {
+                for i in 0..n {
+                    let c = j * n + i;
+                    let mut sum = 0.0;
+                    if i > 0 {
+                        sum += p[c - 1];
+                    }
+                    if i < n - 1 {
+                        sum += p[c + 1];
+                    }
+                    if j > 0 {
+                        sum += p[c - n];
+                    }
+                    if j < n - 1 {
+                        sum += p[c + n];
+                    }
+                    next[c] = (p[c] * (1.0 - 4.0 * a) + a * sum) * decay;
                 }
-                if i < n - 1 {
-                    sum += p[c + 1];
-                }
-                if j > 0 {
-                    sum += p[c - n];
-                }
-                if j < n - 1 {
-                    sum += p[c + n];
-                }
-                next[c] = (p[c] * (1.0 - 4.0 * a) + a * sum) * decay;
             }
+            self.pollution = next;
         }
-        self.pollution = next;
         // Emissionsrate (kg/h) gleitend mitteln
         let rate = self.emission_window / dt_h;
         let k = clamp(dt_h, 0.002, 1.0);
