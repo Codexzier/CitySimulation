@@ -27,15 +27,24 @@ deutlich schneller beim Bauen und hält das häufige Schreiben besser aus.
 
 1. Swap vergrößern, weil das Rust-Programm beim ersten Start auf dem Pi übersetzt wird
    (1 GB RAM reichen dafür nicht). Siehe [Swap einrichten](#swap-einrichten).
-2. Projekt holen und starten:
+2. Projekt holen:
    ```bash
    git clone https://github.com/Codexzier/CitySimulation.git
    cd CitySimulation
    git checkout NextSimulation
+   ```
+3. Kennwort festlegen: Beispieldatei kopieren und hinter `ADMIN_KENNWORT=` das Kennwort
+   der Einrichtungsseite eintragen (siehe [Kennwort und Schlüssel](#kennwort-und-schlüssel-in-env)):
+   ```bash
+   cp -n .env.example .env
+   nano .env
+   ```
+4. Starten:
+   ```bash
    docker compose up -d --build
    ```
    Der erste Bau dauert auf dem Pi 3 lange. Danach startet der Container in Sekunden.
-3. Im Browser öffnen: `http://<IP-des-Raspberry-Pi>:8080`. Beim ersten Start erscheint
+5. Im Browser öffnen: `http://<IP-des-Raspberry-Pi>:8080`. Beim ersten Start erscheint
    die [Einrichtungsseite](#einrichtungsseite); die Städte starten erst mit
    „Städte gründen“.
 
@@ -164,9 +173,13 @@ Anderer Port: `PORT=8090 ./scripts/start-lokal.sh`. Alle Einstellungen aus der
    sudo usermod -aG docker $USER
    ```
 2. Projekt holen wie oben in Schritt 2.
-3. Im Projektordner einmalig die Datei `.env` für den PC anlegen:
+3. Im Projektordner einmalig die Datei `.env` aus der Beispieldatei anlegen, darin
+   `ADMIN_KENNWORT` setzen (siehe [Kennwort und Schlüssel](#kennwort-und-schlüssel-in-env))
+   und die Werte für den PC anhängen:
    ```bash
-   cat > .env <<EOF
+   cp -n .env.example .env
+   nano .env
+   cat >> .env <<EOF
    ADRESSE=127.0.0.1
    DOCKER_CPUS=$(nproc)
    DOCKER_RAM=2g
@@ -556,7 +569,8 @@ mehrere Städte über die Einrichtungsseite laufen.
   und Familie und ziehen als Haushalte ein; der Stadtrat wird gleich gewählt. Ist die
   Obergrenze der Städte erreicht, nennt die Seite den Grund.
 - **Kennwort:** Vor dem ersten Start ist die Seite offen, danach braucht jede Änderung
-  `ADMIN_KENNWORT`. Ohne gesetztes Kennwort bleibt sie offen und zeigt einen Hinweis.
+  `ADMIN_KENNWORT` (in `.env`, siehe [Kennwort und Schlüssel](#kennwort-und-schlüssel-in-env)).
+  Ohne gesetztes Kennwort bleibt sie offen und zeigt einen Hinweis.
   CPU, Speicher, Intervall und die Obergrenze (nur nach oben) sind jederzeit änderbar;
   Wirtschaftsart, Starteinwohner, Kartengröße und Startsteuer gelten nur beim Gründen.
 - **TFT-Anzeige am Pi:** Standby oder Bildschirmschoner ein- und ausschalten, die Art
@@ -585,10 +599,37 @@ Die Umgebungsvariablen sind nur die Vorbelegung; die Seite speichert ihre Werte 
 
 ## Einstellungen (`docker-compose.yml`)
 
+### Kennwort und Schlüssel in `.env`
+
+Kennwort und Schlüssel stehen nicht in `docker-compose.yml`, sondern in der Datei `.env`
+im Projektordner. Sie steht in `.gitignore`; `git pull` lässt sie in Ruhe, und
+`docker-compose.yml` musst du nicht mehr ändern.
+
+1. Einmalig die Beispieldatei kopieren (`-n` überschreibt keine vorhandene `.env`):
+   ```bash
+   cp -n .env.example .env
+   ```
+2. `.env` öffnen (`nano .env`) und eintragen:
+   ```
+   ADMIN_KENNWORT='DeinKennwort'
+   ```
+   Einfache Anführungszeichen schützen Sonderzeichen wie `$`, `#` und Leerzeichen.
+   Hatte die `.env` schon Zeilen (z. B. `COMPOSE_PROFILES=tft` oder die PC-Werte), die
+   Zeile einfach dazuschreiben.
+3. Übernehmen: `docker compose up -d`
+
+| Variable in `.env` | Standard | Bedeutung |
+|---|---|---|
+| `ADMIN_KENNWORT` | leer | Kennwort der Einrichtungsseite nach dem ersten Start |
+| `API_SCHLUESSEL` | leer | gesetzt: `/api/v1` nur mit diesem Schlüssel; gilt auch für die TFT-Anzeige |
+| `FORSCHUNG_SCHLUESSEL` | leer | gesetzt: Forschung lässt sich nur mit diesem Schlüssel wählen |
+
+### Weitere Einstellungen
+
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `TZ` | `Europe/Berlin` | Zeitzone (für die Exportzeit) |
-| `ADMIN_KENNWORT` | leer | Kennwort der Einrichtungsseite nach dem ersten Start |
+| `ADMIN_KENNWORT` | leer | Kennwort der Einrichtungsseite nach dem ersten Start (in `.env`) |
 | `START_STAEDTE` / `MAX_STAEDTE` | `1` / `3` | Vorbelegung Startstädte (1–3) und Obergrenze aller Städte |
 | `SPEICHER_MINUTEN` | `60` | Speicherintervall (1–240; 0 wird 1, 241 wird 240) |
 | `ARBEITSSPEICHER_MB` | Mitte des Bereichs | Vorbelegung der Speichergrenze |
@@ -620,7 +661,7 @@ Die Umgebungsvariablen sind nur die Vorbelegung; die Seite speichert ihre Werte 
 | `FORSCHUNG_QUER_AUFSCHLAG_PROZENT` | `20` | Aufschlag für Stufen mit Querverknüpfung |
 | `FORSCHUNG_AUTO_WAHL_TAGE` | `3` | nur bei Wahl von Hand: ohne Wahl nimmt die Stadt nach so vielen Tagen die günstigste Stufe (0 = nie) |
 | `FORSCHUNGSWAHL` | `buergermeister` | Vorbelegung „Forschung wählt“ auf der Einrichtungsseite: `einwohner`, `buergermeister` oder `hand` |
-| `FORSCHUNG_SCHLUESSEL` | leer | gesetzt: Forschung lässt sich nur mit diesem Schlüssel wählen |
+| `FORSCHUNG_SCHLUESSEL` | leer | gesetzt: Forschung lässt sich nur mit diesem Schlüssel wählen (mit Docker in `.env`) |
 | `SEED` | zufällig | feste Zufallszahl für eine reproduzierbare Karte und reproduzierbares Wetter |
 | `PORT` | `8080` | Port des Webservers (mit Docker: in `.env` der Port am Rechner) |
 | `ADRESSE` | `127.0.0.1` | Adresse, an der der Server lauscht: `127.0.0.1` = nur dieser Rechner, `0.0.0.0` = auch im Netz. Das Docker-Image lauscht immer auf `0.0.0.0`; dort steuert `ADRESSE` in `.env` die Port-Freigabe (ohne Angabe `0.0.0.0`) |
@@ -797,7 +838,7 @@ Framebuffers und das Touch-Gerät, z. B. `Touch /dev/input/event0`.
 | Standby oder Bildschirmschoner kommen nicht | Haken auf der Einrichtungsseite prüfen; im Log muss ein Touch-Gerät stehen. Ohne Touch ruht die Anzeige nie, weil sie sich sonst nicht wecken ließe. Ältere Simulation ohne `/api/v1/anzeige`: Standby nach 2 Stunden. |
 | Log: „kein Touch gefunden“ | Schritte 2 und 4; das Gerät mit `TFT_TOUCH: "/dev/input/eventN"` fest eintragen. Ohne Touch bleibt die Stadtanzeige immer an. |
 | TFT zeigt „Keine Verbindung“ | Läuft die Simulation? `docker compose ps` |
-| TFT zeigt „API-Schlüssel fehlt“ | `TFT_API_SCHLUESSEL` auf denselben Wert wie `API_SCHLUESSEL` setzen |
+| TFT zeigt „API-Schlüssel fehlt“ | `API_SCHLUESSEL` in `.env` prüfen; der TFT-Dienst übernimmt ihn, danach `docker compose up -d` |
 | TFT zeigt „Noch keine Stadt gegründet“ | Auf der Einrichtungsseite eine Stadt gründen |
 
 ### Einstellungen (Dienst `tft` in `docker-compose.yml`)
@@ -807,7 +848,7 @@ Standby, Bildschirmschoner und Wartezeit stehen auf der Einrichtungsseite, nicht
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `TFT_SERVER` | `http://stadt:8080` | Adresse der Simulation (ohne Docker `http://127.0.0.1:8080`) |
-| `TFT_API_SCHLUESSEL` | leer | wie `API_SCHLUESSEL` der Simulation |
+| `TFT_API_SCHLUESSEL` | `API_SCHLUESSEL` aus `.env` | Schlüssel für `/api/v1`, mit Docker automatisch derselbe wie bei der Simulation |
 | `TFT_WECHSEL_SEKUNDEN` | `60` | nächste Stadt nach so vielen Sekunden (10–3600) |
 | `TFT_AKTUALISIEREN_SEKUNDEN` | `15` | Werte der angezeigten Stadt neu holen (2–600) |
 | `TFT_AUS` | `schwarz` | Standby: `schwarz` = schwarzes Bild, `blank` = zusätzlich HDMI-Signal aus (der MPI3508 zeigt dann „No Signal“) |

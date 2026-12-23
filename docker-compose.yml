@@ -1,11 +1,16 @@
 # Stadtsimulation – Start:  docker compose up -d --build
 # Danach im Browser öffnen: http://<IP-des-Raspberry-Pi>:8080
 #
-# Am PC (x86-64) nur lokal: einmalig eine Datei .env neben dieser Datei anlegen mit
+# Kennwort und Schlüssel gehören in die Datei .env neben dieser Datei, nicht hierher.
+# Einmalig anlegen und darin ADMIN_KENNWORT eintragen:
+#   cp -n .env.example .env && nano .env
+# .env steht in .gitignore, so bleibt diese Datei unverändert und „git pull“ klappt immer.
+#
+# Am PC (x86-64) nur lokal: zusätzlich in .env
 #   ADRESSE=127.0.0.1      # nur von diesem Rechner erreichbar (http://localhost:8080)
 #   DOCKER_CPUS=<Kerne>    # z. B. Ausgabe von „nproc“
 #   DOCKER_RAM=2g          # Obergrenze des Arbeitsspeicher-Reglers
-# Ohne .env gelten die Werte für den Raspberry Pi 3 (alle Adressen, 4 Kerne, 256 MB).
+# Ohne diese Werte gelten die für den Raspberry Pi 3 (alle Adressen, 4 Kerne, 256 MB).
 services:
   stadt:
     build: .
@@ -29,7 +34,8 @@ services:
       # --- Einrichtungsseite (http://<IP>:8080/einrichtung.html)
       # Beim ersten Start läuft keine Stadt los; die Seite gründet sie. Die Werte hier sind
       # nur die Vorbelegung, die Seite speichert ihre eigenen in data/einstellungen.json.
-      ADMIN_KENNWORT: ""            # nach dem ersten Start nötig für jede Änderung (bitte setzen)
+      # Kennwort aus .env (ADMIN_KENNWORT=...), nach dem ersten Start nötig für jede Änderung
+      ADMIN_KENNWORT: "${ADMIN_KENNWORT:-}"
       START_STAEDTE: "1"            # 1–3 Städte gleichzeitig
       MAX_STAEDTE: "3"              # Obergrenze inkl. Folgestädte durch Auswanderung
       SPEICHER_MINUTEN: "60"        # Speicherintervall 1–240 Minuten, 10 Stände bleiben
@@ -46,7 +52,7 @@ services:
       CLIENT_MAX_FPS: "30"
 
       # --- Lesende API /api/v1 für VR-Openworld
-      API_SCHLUESSEL: ""            # leer = ohne Schlüssel lesbar (Heimnetz)
+      API_SCHLUESSEL: "${API_SCHLUESSEL:-}"   # aus .env; leer = ohne Schlüssel lesbar (Heimnetz)
       API_ENGINE: ""                # Engine von VR-Openworld für den API-Prompt
 
       # --- Zeit (alles in echter Zeit; ZEITRAFFER beschleunigt die ganze Simulation)
@@ -80,7 +86,7 @@ services:
       FORSCHUNG_GRUNDKOSTEN: "100"             # Stufe n kostet n × Grundkosten
       FORSCHUNG_QUER_AUFSCHLAG_PROZENT: "20"   # Aufschlag bei Querverknüpfung
       FORSCHUNG_AUTO_WAHL_TAGE: "3"            # ohne Wahl wählt die Stadt nach so vielen Tagen (0 = nie)
-      FORSCHUNG_SCHLUESSEL: ""                 # gesetzt: Wahl im Browser/API nur mit diesem Schlüssel
+      FORSCHUNG_SCHLUESSEL: "${FORSCHUNG_SCHLUESSEL:-}"   # aus .env; gesetzt: Wahl im Browser/API nur mit diesem Schlüssel
 
   # --- TFT-Anzeige für den 3,5-Zoll-TFT (MPI3508) am HDMI-Ausgang des Pi
   # Startet nur mit dem Profil „tft“: einmalig  echo "COMPOSE_PROFILES=tft" >> .env
@@ -104,7 +110,7 @@ services:
     environment:
       TZ: "Europe/Berlin"
       TFT_SERVER: "http://stadt:8080"
-      TFT_API_SCHLUESSEL: ""        # wie API_SCHLUESSEL oben, falls gesetzt
+      TFT_API_SCHLUESSEL: "${API_SCHLUESSEL:-}"   # derselbe Schlüssel wie API_SCHLUESSEL aus .env
       TFT_WECHSEL_SEKUNDEN: "60"    # nächste Stadt nach 60 Sekunden (auch im Bildschirmschoner)
       TFT_AKTUALISIEREN_SEKUNDEN: "15"
       # Standby/Bildschirmschoner und Wartezeit: Einrichtungsseite, Tab Einstellungen

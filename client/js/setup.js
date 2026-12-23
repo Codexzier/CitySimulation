@@ -265,7 +265,7 @@ function promptAnzeigen() {
   const werte = {
     ENGINE: e.engine || 'Engine von VR-Openworld',
     API_URL: location.origin,
-    API_SCHLUESSEL: view.apiSchluessel ? 'Wert von API_SCHLUESSEL aus docker-compose.yml' : '(kein Schlüssel nötig)',
+    API_SCHLUESSEL: view.apiSchluessel ? 'Wert von API_SCHLUESSEL aus .env' : '(kein Schlüssel nötig)',
     MASSSTAB_M: zahl(e.massstabM),
   };
   $('prompt').textContent = promptVorlage.replace(/\{\{(\w+)\}\}/g, (m, k) => werte[k] ?? m);
