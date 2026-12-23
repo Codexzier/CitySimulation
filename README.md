@@ -2,7 +2,7 @@
 
 Eine dauerhaft laufende Stadtsimulation mit den Kenney-Assets. Sie läuft in einem
 Docker-Container auf einem Raspberry Pi 3 (1 GB RAM, ohne Desktop) oder schneller, auch auf
-einem PC mit x86-64 ([Schnellstart auf dem PC](#schnellstart-auf-dem-pc-x86-64-nur-lokal)),
+einem Linux-PC mit x86-64 ([Schnellstart auf dem Linux-PC](#schnellstart-auf-dem-linux-pc-x86-64)),
 und wird im Browser angezeigt. Simulation und Webserver sind ein einzelnes, sparsames
 Rust-Programm; die Ansicht im Browser ist JavaScript mit three.js.
 
@@ -16,6 +16,9 @@ Mehrfamilienhäusern, Hochhäusern, Industrie, Ringbahn und Straßenbahnen.
 | Nahansicht mit Gedankenblasen | Nacht | Verlauf und Infofenster |
 |---|---|---|
 | ![Nahansicht](docs/nahansicht.jpg) | ![Nacht](docs/nacht.jpg) | ![Verlauf](docs/verlauf.jpg) |
+
+**Schnellstart:** [Raspberry Pi 3](#schnellstart-auf-dem-raspberry-pi-3) ·
+[Linux-PC](#schnellstart-auf-dem-linux-pc-x86-64)
 
 ## Schnellstart auf dem Raspberry Pi 3
 
@@ -130,75 +133,84 @@ kann beides dorthin legen:
   eintragen und Docker neu starten (`sudo systemctl restart docker`). Vorhandene Images
   müssen danach neu gebaut oder geladen werden.
 
-## Schnellstart auf dem PC (x86-64, nur lokal)
+## Schnellstart auf dem Linux-PC (x86-64)
 
-Auf einem Linux-PC läuft die Simulation wie auf dem Pi, nur ohne Swap und ohne Bauen auf
-einem zweiten Rechner. Sie ist dort nur von diesem Rechner aus erreichbar
+Auf einem Linux-PC (z. B. Ubuntu oder Debian) startest und beendest du die Simulation im
+Terminal, ohne oder mit Docker. Sie ist dann nur von diesem Rechner aus erreichbar
 (`http://localhost:8080`), nicht im Heimnetz. Die TFT-Anzeige startet am PC nicht.
 
-### Ohne Docker
-
-1. Einmalig Git, Node.js (18 oder neuer) und den C-Compiler installieren, danach Rust:
-   ```bash
-   sudo apt install git nodejs npm build-essential curl
-   curl --proto '=https' -sSf https://sh.rustup.rs | sh
-   ```
-   Danach ein neues Terminal öffnen.
-2. Projekt holen:
+1. **Voraussetzungen** einmalig installieren, je nach Weg:
+   - Ohne Docker: Git, Node.js 18 oder neuer, C-Compiler und Rust.
+     ```bash
+     sudo apt install git nodejs npm build-essential curl
+     curl --proto '=https' -sSf https://sh.rustup.rs | sh
+     ```
+     Danach ein neues Terminal öffnen. `node --version` muss 18 oder höher zeigen
+     (Ubuntu 22.04 bringt eine zu alte Fassung mit, dann Node.js von
+     [nodejs.org](https://nodejs.org) installieren).
+   - Mit Docker: Docker mit dem Compose-Plugin; danach ab- und wieder anmelden, damit der
+     eigene Benutzer Docker nutzen darf.
+     ```bash
+     sudo apt install git curl
+     curl -fsSL https://get.docker.com | sh
+     sudo usermod -aG docker $USER
+     ```
+2. **Projekt holen:**
    ```bash
    git clone https://github.com/Codexzier/CitySimulation.git
    cd CitySimulation
    git checkout NextSimulation
    ```
-3. Starten:
-   ```bash
-   ./scripts/start-lokal.sh
-   ```
-   Das Skript holt beim ersten Mal three.js, packt die Modelle aus und übersetzt das
-   Programm (einige Minuten). Danach startet es in Sekunden.
-4. Im Browser `http://localhost:8080` öffnen. Es erscheint die
-   [Einrichtungsseite](#einrichtungsseite); die Städte starten mit „Städte gründen“.
-5. Beenden mit Strg+C im Terminal. Vorher werden alle Städte gespeichert
-   (`./data/spielstaende/`), beim nächsten Start laufen sie weiter.
-
-Anderer Port: `PORT=8090 ./scripts/start-lokal.sh`. Alle Einstellungen aus der
-[Tabelle](#einstellungen-docker-composeyml) gehen auf dieselbe Weise.
-
-### Mit Docker
-
-1. Einmalig Docker mit dem Compose-Plugin installieren und den eigenen Benutzer
-   freischalten (danach ab- und wieder anmelden):
-   ```bash
-   curl -fsSL https://get.docker.com | sh
-   sudo usermod -aG docker $USER
-   ```
-2. Projekt holen wie oben in Schritt 2.
-3. Im Projektordner einmalig die Datei `.env` aus der Beispieldatei anlegen, darin
-   `ADMIN_KENNWORT` setzen (siehe [Kennwort und Schlüssel](#kennwort-und-schlüssel-in-env))
-   und die Werte für den PC anhängen:
+3. **`.env` anlegen:** Beispieldatei kopieren, hinter `ADMIN_KENNWORT=` das Kennwort der
+   [Einrichtungsseite](#einrichtungsseite) eintragen (siehe
+   [Kennwort und Schlüssel](#kennwort-und-schlüssel-in-env)), in `nano` mit Strg+O und
+   Enter speichern und mit Strg+X schließen. Danach die Werte für den PC anhängen:
    ```bash
    cp -n .env.example .env
    nano .env
-   cat >> .env <<EOF
+   cat >> .env <<EOT
    ADRESSE=127.0.0.1
    DOCKER_CPUS=$(nproc)
    DOCKER_RAM=2g
-   EOF
+   EOT
    ```
    `ADRESSE=127.0.0.1` gibt den Port nur für diesen Rechner frei, `DOCKER_CPUS` erlaubt
-   alle Kerne (die eigentliche Grenze stellst du auf der Einrichtungsseite ein),
-   `DOCKER_RAM` ist die Obergrenze für den Arbeitsspeicher-Regler. Ohne `.env` gelten die
-   Werte für den Pi (im ganzen Netz, 4 Kerne, 256 MB).
-4. Bauen und starten:
-   ```bash
-   docker compose up -d --build
-   ```
-5. Im Browser `http://localhost:8080` öffnen.
-6. Stoppen mit `docker compose down` (speichert vorher), Ausgaben ansehen mit
-   `docker compose logs -f`.
+   Docker alle Kerne (die eigentliche Grenze stellst du auf der Einrichtungsseite ein),
+   `DOCKER_RAM` ist die Obergrenze des Arbeitsspeicher-Reglers. Ohne diese Zeilen gelten
+   bei Docker die Werte für den Pi (im ganzen Netz, 4 Kerne, 256 MB).
+4. **Starten** im Projektordner:
+   - Ohne Docker:
+     ```bash
+     ./scripts/start-lokal.sh
+     ```
+     Beim ersten Mal holt das Skript three.js, packt die Modelle aus und übersetzt das
+     Programm (einige Minuten), danach startet es in Sekunden. Das Terminal bleibt offen,
+     solange die Simulation läuft.
+   - Mit Docker:
+     ```bash
+     docker compose up -d --build
+     ```
+     Der Container läuft im Hintergrund, auch nach dem Schließen des Terminals, und
+     startet nach einem Neustart des PCs von selbst wieder, bis du ihn beendest.
+     Ausgaben ansehen: `docker compose logs -f` (Strg+C schließt nur die Anzeige).
+5. **Im Browser öffnen:** `http://localhost:8080`. Beim ersten Start erscheint die
+   [Einrichtungsseite](#einrichtungsseite); die Städte starten mit „Städte gründen“.
+6. **Beenden:**
+   - Ohne Docker: Strg+C im Terminal.
+   - Mit Docker: im Projektordner
+     ```bash
+     docker compose down
+     ```
 
-Die Dateien in `./data` gehören danach dem Benutzer im Container; zum Löschen
-`sudo rm -rf data`. Anderer Port: `PORT=8090` in `.env`.
+   Vorher werden alle Städte gespeichert (`./data/spielstaende/`); beim nächsten Start
+   laufen sie dort weiter.
+
+- Anderer Port: `PORT=8090` in `.env` eintragen, dann `http://localhost:8090`. Ohne
+  Docker gehen alle [Einstellungen](#weitere-einstellungen) auch beim Aufruf, z. B.
+  `PORT=8090 ./scripts/start-lokal.sh`.
+- Neue Fassung holen: `git pull`, dann wie in Schritt 4 neu starten.
+- Mit Docker gehören die Dateien in `./data` dem Benutzer im Container; zum Löschen
+  `sudo rm -rf data`.
 
 ## Was die Simulation macht
 
@@ -603,7 +615,8 @@ Die Umgebungsvariablen sind nur die Vorbelegung; die Seite speichert ihre Werte 
 
 Kennwort und Schlüssel stehen nicht in `docker-compose.yml`, sondern in der Datei `.env`
 im Projektordner. Sie steht in `.gitignore`; `git pull` lässt sie in Ruhe, und
-`docker-compose.yml` musst du nicht mehr ändern.
+`docker-compose.yml` musst du nicht mehr ändern. Ohne Docker liest
+`./scripts/start-lokal.sh` dieselbe Datei.
 
 1. Einmalig die Beispieldatei kopieren (`-n` überschreibt keine vorhandene `.env`):
    ```bash
@@ -616,7 +629,7 @@ im Projektordner. Sie steht in `.gitignore`; `git pull` lässt sie in Ruhe, und
    Einfache Anführungszeichen schützen Sonderzeichen wie `$`, `#` und Leerzeichen.
    Hatte die `.env` schon Zeilen (z. B. `COMPOSE_PROFILES=tft` oder die PC-Werte), die
    Zeile einfach dazuschreiben.
-3. Übernehmen: `docker compose up -d`
+3. Übernehmen: `docker compose up -d`, ohne Docker `./scripts/start-lokal.sh` neu starten.
 
 | Variable in `.env` | Standard | Bedeutung |
 |---|---|---|

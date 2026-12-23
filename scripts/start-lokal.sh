@@ -7,9 +7,19 @@
 #   ADRESSE=0.0.0.0 ./scripts/start-lokal.sh      # auch im Heimnetz erreichbar
 #
 # Alle weiteren Einstellungen wie in docker-compose.yml als Umgebungsvariablen.
+# Kennwort und Schlüssel liest das Skript wie docker compose aus .env (cp -n .env.example .env);
+# Angaben beim Aufruf haben Vorrang vor .env.
 # Beenden mit Strg+C: Die Städte werden vorher gespeichert (./data/spielstaende/).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+if [ -f .env ]; then
+  while IFS='=' read -r name wert || [ -n "$name" ]; do
+    [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue   # Kommentare und Leerzeilen
+    [ -n "${!name+x}" ] && continue                          # beim Aufruf gesetzt
+    eval "export $name=$wert"
+  done < .env
+fi
 
 fehlt() {
   echo "Fehlt: $1" >&2
