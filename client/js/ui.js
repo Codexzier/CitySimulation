@@ -132,6 +132,14 @@ export class UI {
   // ------------------------------------------------------------------ Kopfleiste
   updateClock(z) {
     if (!z) return;
+    // Schnelldurchlauf: ganze Tage ohne Uhrzeit, kein Tag-Nacht-Symbol, „Jahr x, Tag y“
+    const schnell = !!z.schnelldurchlauf;
+    $('zeitNormal').hidden = schnell;
+    $('zeitSchnell').hidden = !schnell;
+    if (schnell) {
+      $('zeitSchnell').textContent = `Jahr ${fmt(z.jahr)}, Tag ${fmt(z.jahrestag)} (${z.jahreszeit})`;
+      return;
+    }
     $('uhr').textContent = z.uhr;
     $('tagphase').textContent = z.nacht ? '☾' : '☀';
     $('tagphase').title = z.nacht ? 'Nacht' : 'Tag';

@@ -27,6 +27,20 @@ pub fn routes() -> Router<AppState> {
         .route("/api/einrichtung/laden", post(laden))
         .route("/api/einrichtung/neu", post(neu))
         .route("/api/einrichtung/folgestadt", post(folgestadt))
+        .route(
+            "/api/einrichtung/schnelldurchlauf/start",
+            post(schnell_start),
+        )
+        .route(
+            "/api/einrichtung/schnelldurchlauf/pause",
+            post(schnell_pause),
+        )
+        .route(
+            "/api/einrichtung/schnelldurchlauf/abbrechen",
+            post(schnell_abbrechen),
+        )
+        .route("/api/schnelldurchlauf", get(schnell_status))
+        .route("/api/schnelldurchlauf/bericht", get(schnell_bericht))
 }
 
 fn now_ms() -> i64 {
@@ -66,6 +80,24 @@ pub fn setup_view(st: &AppState) -> Value {
         "forschungswahlen": forschungswahlen,
         "apiSchluessel": welt.cfg.api_schluessel.is_some(),
         "folgestadt": welt.folgestadt(),
+        "schnelldurchlauf": schnell_view(st),
+    })
+}
+
+/// Reiter „Schnelldurchlauf“: Einstellungen, Schätzung und Stand des Laufs.
+pub fn schnell_view(st: &AppState) -> Value {
+    let welt = &st.welt;
+    let e = welt.einstellungen();
+    let lauf = welt.schnell();
+    json!({
+        "einstellungen": e.schnelldurchlauf,
+        "aktiv": lauf.is_some(),
+        "lauf": lauf.as_ref().map(|l| l.uebersicht(welt)),
+        "kerne": welt.cfg.cpu_kerne,
+        "einwohnerJeStadt": e.max_einwohner_je_stadt().floor(),
+        "msJeEinwohnerTag": crate::server::schnell::MS_JE_EINWOHNER_TAG,
+        "jahre": { "min": crate::server::schnell::JAHRE_MIN, "max": crate::server::schnell::JAHRE_MAX, "schritt": crate::server::schnell::JAHRE_SCHRITT },
+        "staedteMax": crate::server::schnell::STAEDTE_MAX,
     })
 }
 
@@ -200,6 +232,12 @@ async fn gruenden(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
 
 async fn speichern(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response<Body> {
     act(st, headers, body, |st, _| {
+        if st.welt.schnellmodus() {
+            return Err((
+                StatusCode::CONFLICT,
+                "Im Schnelldurchlauf speichert der Lauf selbst alle 100 Jahre".into(),
+            ));
+        }
         if st.welt.pausiert() {
             return Err((
                 StatusCode::CONFLICT,
@@ -273,4 +311,100 @@ async fn folgestadt(State(st): State<AppState>, headers: HeaderMap, body: Bytes)
             .map_err(|m| (StatusCode::INTERNAL_SERVER_ERROR, m))
     })
     .await
+}
+
+// ------------------------------------------------------------ Schnelldurchlauf (B12)
+
+/// Startet den Schnelldurchlauf mit den Angaben des Reiters (sie werden gespeichert).
+async fn schnell_start(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response<Body> {
+    act(st, headers, body, |st, body| {
+        let mut b = body.clone();
+        if let Some(o) = b.as_object_mut() {
+            o.remove("kennwort");
+        }
+        let einst: crate::server::schnell::SchnellEinstellungen = serde_json::from_value(b)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Ungültige Angaben: {e}")))?;
+        let welt = &st.welt;
+        let mut e = welt.einstellungen();
+        e.schnelldurchlauf = einst;
+        e.begrenzen(welt.ram);
+        welt.set_einstellungen(e.clone()).map_err(|err| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Einstellungen nicht gespeichert: {err}"),
+            )
+        })?;
+        welt.schnell_starten(e.schnelldurchlauf, now_ms())
+            .map(|_| ())
+            .map_err(|m| (StatusCode::CONFLICT, m))
+    })
+    .await
+}
+
+/// Pause an oder aus: `{"pause": true}`; ohne Angabe umschalten.
+async fn schnell_pause(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response<Body> {
+    act(st, headers, body, |st, body| {
+        let lauf = st.welt.schnell().filter(|l| !l.ist_beendet()).ok_or((
+            StatusCode::CONFLICT,
+            "Es läuft kein Schnelldurchlauf".to_string(),
+        ))?;
+        let an = body
+            .get("pause")
+            .and_then(Value::as_bool)
+            .unwrap_or(!lauf.pausiert());
+        lauf.set_pause(an);
+        Ok(())
+    })
+    .await
+}
+
+/// Abbrechen: der Lauf schreibt den Endbericht bis zum erreichten Jahr.
+async fn schnell_abbrechen(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response<Body> {
+    act(st, headers, body, |st, _| {
+        let lauf = st.welt.schnell().filter(|l| !l.ist_beendet()).ok_or((
+            StatusCode::CONFLICT,
+            "Es läuft kein Schnelldurchlauf".to_string(),
+        ))?;
+        lauf.abbrechen();
+        lauf.warten();
+        Ok(())
+    })
+    .await
+}
+
+async fn schnell_status(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    match tokio::task::spawn_blocking(move || schnell_view(&st)).await {
+        Ok(v) => send_json(&headers, StatusCode::OK, to_json(&v)),
+        Err(_) => fehler(
+            &headers,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Interner Fehler",
+        ),
+    }
+}
+
+/// Endbericht (nach dem Ende) oder Zwischenbericht des laufenden Schnelldurchlaufs.
+async fn schnell_bericht(State(st): State<AppState>, headers: HeaderMap) -> Response<Body> {
+    let done = tokio::task::spawn_blocking(move || st.welt.schnell().map(|l| l.bericht())).await;
+    match done {
+        Ok(Some(v)) => send_json(&headers, StatusCode::OK, to_json(&v)),
+        Ok(None) => fehler(&headers, StatusCode::NOT_FOUND, "Kein Schnelldurchlauf"),
+        Err(_) => fehler(
+            &headers,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Interner Fehler",
+        ),
+    }
 }

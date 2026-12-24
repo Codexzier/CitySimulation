@@ -61,15 +61,33 @@ async fn run(cfg: Config) {
         Box::new(|c| Simulation::new(c, Box::new(SystemClock), Box::new(log))),
         Arc::new(log),
     ));
+    // ein offener Schnelldurchlauf läuft nach dem Neustart aus seinem Zwischenstand weiter
+    let offen =
+        citysimulation::server::schnell::offener_lauf(&cfg.daten_verzeichnis).and_then(|dir| {
+            match welt.schnell_laden(&dir) {
+                Ok(_) => Some(()),
+                Err(e) => {
+                    eprintln!(
+                        "[schnell] Zwischenstand in {} nicht lesbar: {e}",
+                        dir.display()
+                    );
+                    None
+                }
+            }
+        });
     // ohne Spielstand startet keine Stadt: zuerst die Einrichtungsseite
-    match load_startup(&cfg.daten_verzeichnis, &cfg.stadt_name, now_ms(), &|m| {
-        eprintln!("{m}")
-    }) {
-        Some(world) => welt.restore(world),
-        None => log(&format!(
+    if offen.is_some() {
+    } else if let Some(world) =
+        load_startup(&cfg.daten_verzeichnis, &cfg.stadt_name, now_ms(), &|m| {
+            eprintln!("{m}")
+        })
+    {
+        welt.restore(world);
+    } else {
+        log(&format!(
             "[welt] kein Spielstand – Städte über http://<Rechner>:{}/einrichtung.html gründen",
             cfg.port
-        )),
+        ));
     }
     let stop = Arc::new(AtomicBool::new(false));
     let ticker = spawn_ticker(welt.clone(), stop.clone());
@@ -107,6 +125,11 @@ async fn run(cfg: Config) {
         let w = welt.clone();
         let saved = tokio::task::spawn_blocking(move || {
             let _ = ticker.join();
+            // der Schnelldurchlauf schreibt seinen Zwischenstand und läuft nach dem Start weiter
+            if w.schnellmodus() {
+                w.schnell_beenden();
+                return true;
+            }
             if w.pausiert() {
                 eprintln!("[speichern] pausiert nach Speicherfehler – kein weiterer Versuch");
                 return false;

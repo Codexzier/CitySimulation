@@ -33,6 +33,7 @@
 
     <div class="reiterleiste" role="tablist" aria-label="Bereiche">
       <button class="reiter" role="tab" id="reiter-einstellungen" aria-controls="tab-einstellungen" aria-selected="true" data-tab="einstellungen">Einstellungen</button>
+      <button class="reiter" role="tab" id="reiter-schnell" aria-controls="tab-schnell" aria-selected="false" data-tab="schnell">Schnelldurchlauf</button>
       <button class="reiter" role="tab" id="reiter-api" aria-controls="tab-api" aria-selected="false" data-tab="api">API-Beschreibung</button>
       <button class="reiter" role="tab" id="reiter-prompt" aria-controls="tab-prompt" aria-selected="false" data-tab="prompt">API Prompt</button>
     </div>
@@ -128,6 +129,60 @@
           <thead><tr><th>Gespeichert</th><th>Städte</th><th>Größe</th><th></th></tr></thead>
           <tbody id="staende"></tbody>
         </table>
+      </section>
+    </section>
+
+    <section id="tab-schnell" role="tabpanel" aria-labelledby="reiter-schnell" hidden>
+      <section class="karte" id="schnellLauf" aria-labelledby="h-schnell-lauf" hidden>
+        <h2 id="h-schnell-lauf">Schnelldurchlauf</h2>
+        <div id="schnellStand" class="schnellstand"></div>
+        <div class="aktionen links">
+          <button id="schnellPause">Pause</button>
+          <button id="schnellAbbrechen" class="gefahr">Abbrechen</button>
+          <a id="schnellErgebnis" href="/ergebnis.html">Ergebnis ansehen</a>
+        </div>
+      </section>
+
+      <section class="karte" id="schnellForm" aria-labelledby="h-schnell">
+        <h2 id="h-schnell">Schnelldurchlauf einrichten</h2>
+        <p class="sub">Rechnet viele Jahre ohne jede Eingabe: Forschung, Bildungswege und Folgestädte entscheidet die Simulation selbst. Jede Stadt rechnet ganze Tage in einem Schritt, ohne Figuren; das Licht steht immer auf 9 Uhr morgens. Alle 100 Jahre wird ein Zwischenstand gespeichert, am Ende entsteht ein Bericht über alle Städte. Laufende Städte werden vor dem Start gespeichert und beendet.</p>
+        <div class="feld">
+          <label for="sJahre">Jahre</label>
+          <div class="regler"><input type="range" id="sJahre" min="500" max="10000" step="100"><output id="sJahreWert" for="sJahre"></output></div>
+        </div>
+        <div class="zwei">
+          <div class="feld">
+            <label for="sStaedte">Startstädte</label>
+            <select id="sStaedte"></select>
+            <div class="sub">Folgestädte entstehen automatisch; höchstens 8 Städte leben gleichzeitig.</div>
+          </div>
+          <div class="feld">
+            <label for="sSeed">Seed</label>
+            <input type="number" id="sSeed" min="0" step="1" placeholder="leer = zufällig">
+            <div class="sub">Gleicher Seed, gleiche Einstellungen: gleicher Verlauf.</div>
+          </div>
+        </div>
+        <div class="feld">
+          <label for="sCpu">CPU-Grenze (alle Kerne zusammen)</label>
+          <div class="regler"><input type="range" id="sCpu" min="10" max="90" step="5"><output id="sCpuWert" for="sCpu"></output></div>
+          <div class="sub" id="sCpuSub"></div>
+        </div>
+        <div class="zwei">
+          <div class="feld">
+            <label for="sMaxEw">Einwohner je Stadt höchstens</label>
+            <input type="number" id="sMaxEw" min="50" step="100" placeholder="leer = nur der Arbeitsspeicher">
+            <div class="sub" id="sMaxEwSub"></div>
+          </div>
+          <div class="feld">
+            <label class="schalter"><input type="checkbox" id="sHandel"> Handel und Krieg</label>
+            <div class="sub">Wirkt ab dem nächsten Ausbau (Handel, Militär und Krieg); bis dahin ohne Folgen.</div>
+          </div>
+        </div>
+        <div id="schnellVorlagen" class="vorlagen"></div>
+        <p class="sub" id="schnellSchaetzung"></p>
+        <div class="aktionen">
+          <button id="schnellStart" class="haupt">Schnelldurchlauf starten</button>
+        </div>
       </section>
     </section>
 

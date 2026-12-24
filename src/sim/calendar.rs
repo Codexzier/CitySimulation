@@ -49,6 +49,15 @@ pub struct ClockInfo {
     pub jahres_anteil: f64,
     pub uhr: String,
     pub nacht: bool,
+    /// Schnelldurchlauf (B12): ganze Tage ohne Uhrzeit, das Licht steht fest
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub schnelldurchlauf: bool,
+    /// feste Stunde für das Licht (Schnelldurchlauf oder sehr hohes Test-Tempo)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tageszeit: Option<f64>,
+    /// Tag im laufenden Jahr (1 bis Tage je Jahr), nur im Schnelldurchlauf
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jahrestag: Option<i64>,
 }
 
 impl Calendar {
@@ -112,6 +121,9 @@ impl Calendar {
             jahres_anteil: r2(self.year_fraction(t)),
             uhr: format!("{:02}:{:02}", hh as u32, mm as u32),
             nacht: self.is_night(t),
+            schnelldurchlauf: false,
+            tageszeit: None,
+            jahrestag: None,
         }
     }
 }

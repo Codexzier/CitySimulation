@@ -21,6 +21,12 @@ pub const STUFEN: [u32; 7] = [1, 10, 50, 100, 1_000, 10_000, 100_000];
 /// Ab dieser Rate (Simulationsmillisekunden je echter Millisekunde) keine Figuren mehr.
 pub const FIGUREN_BIS_RATE: f64 = 5_000.0;
 
+/// Ab dieser Rate steht das Licht fest auf `FESTE_STUNDE` (Rückfrage R26): der Wechsel
+/// von Tag und Nacht wäre nur noch ein Flackern.
+pub const FESTES_LICHT_AB_RATE: f64 = 5_000.0;
+/// Uhrzeit des festen Lichts: 9 Uhr morgens (Vorgabe für den Schnelldurchlauf).
+pub const FESTE_STUNDE: f64 = 9.0;
+
 /// Ganze Zahl mit Tausenderpunkten (10000 → "10.000").
 pub fn tausender(n: u32) -> String {
     let digits = n.to_string();
@@ -49,6 +55,28 @@ pub struct TempoView {
 }
 
 impl Simulation {
+    /// Feste Stunde für das Licht: im Schnelldurchlauf (Tagesschritt) und ab einer
+    /// Rate von 5.000; sonst folgt das Licht der Simulationszeit.
+    pub fn feste_tageszeit(&self) -> Option<f64> {
+        (self.tagesschritt || self.rate() >= FESTES_LICHT_AB_RATE).then_some(FESTE_STUNDE)
+    }
+
+    /// Uhr für Browser und API; mit festem Licht immer 9:00 Uhr und nie Nacht.
+    pub fn clock_info(&self) -> super::calendar::ClockInfo {
+        let mut c = self.cal.clock_info(self.sim_ms);
+        if let Some(h) = self.feste_tageszeit() {
+            c.uhr = format!("{:02}:00", h as u32);
+            c.nacht = false;
+            c.tageszeit = Some(h);
+        }
+        if self.tagesschritt {
+            c.schnelldurchlauf = true;
+            let tage = (self.cfg.jahr_ms / crate::config::DAY).round().max(1.0) as i64;
+            c.jahrestag = Some((c.tag - 1).rem_euclid(tage) + 1);
+        }
+        c
+    }
+
     /// Simulationsmillisekunden je echter Millisekunde.
     pub fn rate(&self) -> f64 {
         self.cfg.zeitraffer * f64::from(self.tempo)
@@ -260,6 +288,48 @@ mod tests {
             s.outbox.clear();
             s.set_tempo(50).unwrap();
             assert!(tempo_events(&s).is_empty());
+        }
+    }
+
+    mod clock_info {
+        use super::*;
+        use crate::config::HOUR;
+
+        #[test]
+        fn follows_the_simulated_time_normally() {
+            let mut s = sim(1);
+            // 6:00 Uhr zum Start, ein Zyklus = 2 x TAG_NACHT_WECHSEL
+            s.sim_ms = s.cycle_ms * 0.75;
+            let c = s.clock_info();
+            assert_eq!(c.uhr, "00:00");
+            assert!(c.nacht);
+            assert_eq!(c.tageszeit, None);
+            assert!(!c.schnelldurchlauf);
+        }
+
+        #[test]
+        fn day_steps_show_nine_in_the_morning_and_the_day_of_the_year() {
+            let mut s = sim(1);
+            s.tagesschritt = true;
+            s.sim_ms = 85.0 * 24.0 * HOUR + s.cycle_ms * 0.75;
+            let c = s.clock_info();
+            assert_eq!(c.uhr, "09:00");
+            assert!(!c.nacht);
+            assert_eq!(c.tageszeit, Some(9.0));
+            assert!(c.schnelldurchlauf);
+            assert_eq!(c.jahrestag, Some(6), "Tag 86 ist Tag 6 im zweiten Jahr");
+        }
+
+        #[test]
+        fn a_very_high_test_tempo_fixes_the_light_too() {
+            let mut s = sim(1);
+            s.sim_ms = s.cycle_ms * 0.75;
+            s.set_tempo(10_000).unwrap();
+            assert!(s.rate() >= FESTES_LICHT_AB_RATE);
+            let c = s.clock_info();
+            assert_eq!(c.uhr, "09:00");
+            assert!(!c.nacht);
+            assert!(!c.schnelldurchlauf, "nur das Licht, kein Schnelldurchlauf");
         }
     }
 }

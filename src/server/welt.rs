@@ -14,6 +14,7 @@
 use crate::config::Config;
 use crate::server::http::{lock, SharedSim};
 use crate::server::hub::{Hub, PING};
+use crate::server::schnell::{self, Lauf, SchnellEinstellungen};
 use crate::server::settings::{Einstellungen, RamBereich, Vorlage};
 use crate::server::storage::{self, SaveMeta, SavedCity, SavedWorld};
 use crate::server::ticker::{json_frame, Ticker, HEARTBEAT_MS};
@@ -146,6 +147,9 @@ pub struct Welt {
     save_lock: Mutex<()>,
     log: WeltLog,
     hub_size: usize,
+    /// Schnelldurchlauf (B12): solange gesetzt, rechnet der Lauf die Städte und der
+    /// Takt lässt sie in Ruhe (auch nach dem Ende, bis „Neu beginnen“)
+    schnell: Mutex<Option<Arc<Lauf>>>,
 }
 
 impl Welt {
@@ -171,6 +175,7 @@ impl Welt {
             save_lock: Mutex::new(()),
             log,
             hub_size: 128,
+            schnell: Mutex::new(None),
         }
     }
 
@@ -204,6 +209,33 @@ impl Welt {
         }
     }
 
+    /// Nummer der nächsten neuen Stadt.
+    pub fn naechste_id(&self) -> u32 {
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .naechste_id
+    }
+
+    /// Baut eine Simulation wie für jede Stadt der Welt.
+    pub fn make_sim(&self, c: Config) -> Simulation {
+        (self.make)(c)
+    }
+
+    /// Nimmt eine Stadt aus der Welt (Browser verlieren ihren Datenstrom).
+    pub fn entfernen(&self, id: u32) {
+        let old = {
+            let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            let i = inner.staedte.iter().position(|s| s.id == id);
+            i.map(|i| inner.staedte.remove(i))
+        };
+        if let Some(s) = old {
+            s.hub.close();
+            s.hub_v1.close();
+        }
+        self.apply_limits();
+    }
+
     /// Wurde schon einmal gegründet? Dann braucht jede Änderung das Kennwort.
     pub fn gegruendet(&self) -> bool {
         self.anzahl() > 0
@@ -235,10 +267,11 @@ impl Welt {
         c.start_steuer = f64::from(v.steuer) / 100.0;
         c.forschungswahl = Forschungswahl::parse(&v.forschungswahl).unwrap_or_default();
         // mit festem SEED bekommen weitere Städte trotzdem eine eigene Karte
-        c.seed = self
-            .cfg
-            .seed
-            .map(|s| s.wrapping_add(nr.saturating_sub(1) * 7919));
+        let basis = match self.schnell() {
+            Some(l) => Some(l.seed),
+            None => self.cfg.seed,
+        };
+        c.seed = basis.map(|s| schnell::stadt_seed(s, nr));
         c
     }
 
@@ -260,17 +293,24 @@ impl Welt {
 
     /// Ersetzt alle Städte durch einen Spielstand.
     pub fn restore(&self, world: SavedWorld) {
-        self.clear();
-        let naechste = world.naechste_stadt;
-        let mut staedte = Vec::new();
-        for city in world.staedte {
+        self.restore_with(world, &|city| {
             let mut c = self.cfg.clone();
-            c.stadt_name = city.name;
+            c.stadt_name = city.name.clone();
             // ein Spielstand behält sein System; so meldet der Start keinen Unterschied
             if let Some(e) = &city.stand.wirtschaft {
                 c.wirtschaft = e.system;
             }
-            let mut sim = (self.make)(c);
+            c
+        });
+    }
+
+    /// Ersetzt alle Städte; `cfg_for` liefert die Einstellungen jeder Stadt.
+    pub fn restore_with(&self, world: SavedWorld, cfg_for: &dyn Fn(&SavedCity) -> Config) {
+        self.clear();
+        let naechste = world.naechste_stadt;
+        let mut staedte = Vec::new();
+        for city in world.staedte {
+            let mut sim = (self.make)(cfg_for(&city));
             sim.init(Some(city.stand));
             staedte.push(Arc::new(Stadt::new(city.id, sim, self.hub_size)));
         }
@@ -360,12 +400,14 @@ impl Welt {
         if reisende == 0 {
             return None;
         }
-        let e = self.einstellungen();
-        let laufend = staedte.len() as u32;
-        let grund = if laufend >= e.max_staedte {
+        let (laufend, max) = self.plaetze();
+        let grund = if laufend >= max && self.schnellmodus() {
             Some(format!(
-                "Die Obergrenze von {} Städten ist erreicht; erhöhe sie, damit die Folgestadt entstehen kann.",
-                e.max_staedte
+                "Es leben schon {max} Städte; die Reisenden warten, bis ein Platz frei wird."
+            ))
+        } else if laufend >= max {
+            Some(format!(
+                "Die Obergrenze von {max} Städten ist erreicht; erhöhe sie, damit die Folgestadt entstehen kann."
             ))
         } else if reisende < FOLGESTADT_AB {
             Some(format!(
@@ -491,12 +533,30 @@ impl Welt {
         e.speichern(&self.data_dir)
     }
 
+    /// Belegte und erlaubte Plätze für Städte: im Schnelldurchlauf zählen nur lebende
+    /// Städte und es sind höchstens 8 (Rückfrage R12), sonst die Obergrenze der Seite.
+    pub fn plaetze(&self) -> (u32, u32) {
+        if self.schnellmodus() {
+            let lebend = self
+                .staedte()
+                .iter()
+                .filter(|s| !lock(&s.sim).residents.is_empty())
+                .count() as u32;
+            (lebend, schnell::STAEDTE_MAX)
+        } else {
+            (self.anzahl() as u32, self.einstellungen().max_staedte)
+        }
+    }
+
     /// CPU-Grenze je Stadt (geteilt durch die laufenden Städte) und Höchstzahl je Stadt
     /// (Speicher geteilt durch mindestens 8 Städte); mit mehreren Städten ist das Test-Tempo aus.
+    /// Im Schnelldurchlauf gilt dazu dessen Grenze je Stadt, Auswandern bleibt immer an
+    /// (Reisende warten auf einen freien Platz) und das Test-Tempo ist aus.
     pub fn apply_limits(&self) {
         let e = self.einstellungen();
         let staedte = self.staedte();
         let n = staedte.len().max(1) as u32;
+        let lauf = self.schnell();
         for s in &staedte {
             let mut sim = lock(&s.sim);
             sim.cfg.cpu_limit_prozent = e.cpu_prozent / f64::from(n);
@@ -504,7 +564,12 @@ impl Welt {
             sim.cfg.max_einwohner = e.max_einwohner_je_stadt();
             // an der Obergrenze der Städte wandert niemand mehr aus
             sim.cfg.auswandern = n < e.max_staedte;
-            let test_tempo = self.cfg.test_tempo && n == 1;
+            if let Some(l) = &lauf {
+                sim.cfg.max_einwohner = l.max_einwohner(e.max_einwohner_je_stadt());
+                sim.cfg.cpu_limit_prozent = l.einstellungen.cpu_prozent;
+                sim.cfg.auswandern = true;
+            }
+            let test_tempo = self.cfg.test_tempo && n == 1 && lauf.is_none();
             if !test_tempo && sim.tempo != 1 {
                 let _ = sim.set_tempo(1);
             }
@@ -551,8 +616,11 @@ impl Welt {
     }
 
     /// Speichert alle Städte. Ein Fehler pausiert die Welt. Ohne Stadt gibt es
-    /// nichts zu speichern (`Ok(None)`).
+    /// nichts zu speichern (`Ok(None)`); im Schnelldurchlauf speichert der Lauf selbst.
     pub fn save(&self, now_ms: i64) -> Result<Option<SaveMeta>, String> {
+        if self.schnellmodus() {
+            return Err("Im Schnelldurchlauf speichert der Lauf selbst alle 100 Jahre".into());
+        }
         let _one = guard(&self.save_lock);
         let Some(world) = self.snapshot(now_ms) else {
             return Ok(None);
@@ -595,9 +663,11 @@ impl Welt {
 
     /// Lädt einen Stand aus der Liste. Der aktuelle Stand wird vorher gespeichert,
     /// damit nichts verloren geht (der gewählte ist dann schon im Speicher).
+    /// Ein beendeter Schnelldurchlauf hat seine Ergebnisse schon geschrieben.
     pub fn laden(&self, datei: &str, now_ms: i64) -> Result<(), String> {
         let world = storage::load_save(&self.data_dir, datei, &self.cfg.stadt_name, now_ms)?;
-        if !self.pausiert() {
+        if self.schnell_verlassen()? {
+        } else if !self.pausiert() {
             self.save(now_ms)?;
         }
         self.restore(world);
@@ -605,15 +675,117 @@ impl Welt {
         Ok(())
     }
 
-    /// Alle Städte beenden und zur Gründung zurück; vorher speichern.
+    /// Alle Städte beenden und zur Gründung zurück; vorher speichern (ein beendeter
+    /// Schnelldurchlauf hat seine Ergebnisse schon geschrieben).
     pub fn neu_beginnen(&self, now_ms: i64) -> Result<(), String> {
-        if !self.pausiert() {
+        if self.schnell_verlassen()? {
+        } else if !self.pausiert() {
             self.save(now_ms)?;
         }
         self.clear();
         guard(&self.speicher).pausiert = None;
         self.log("[welt] alle Städte beendet, Einrichtung wartet auf die Gründung");
         Ok(())
+    }
+}
+
+// ===================================================================== Schnelldurchlauf
+impl Welt {
+    /// Der Schnelldurchlauf, solange er die Städte führt.
+    pub fn schnell(&self) -> Option<Arc<Lauf>> {
+        guard(&self.schnell).clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn schnell_slot(&self) -> &Mutex<Option<Arc<Lauf>>> {
+        &self.schnell
+    }
+
+    pub fn schnellmodus(&self) -> bool {
+        guard(&self.schnell).is_some()
+    }
+
+    /// Verlässt einen beendeten Schnelldurchlauf. `Ok(true)`: es gab einen (dann wird
+    /// nicht gespeichert); läuft er noch, muss er erst abgebrochen werden.
+    fn schnell_verlassen(&self) -> Result<bool, String> {
+        let Some(l) = self.schnell() else {
+            return Ok(false);
+        };
+        if !l.ist_beendet() {
+            return Err("Erst den Schnelldurchlauf abbrechen".into());
+        }
+        *guard(&self.schnell) = None;
+        Ok(true)
+    }
+
+    /// Startet einen Schnelldurchlauf. Laufende Städte im Normalbetrieb werden vorher
+    /// gespeichert und beendet; ein beendeter Lauf macht Platz.
+    pub fn schnell_starten(
+        self: &Arc<Self>,
+        e: SchnellEinstellungen,
+        now_ms: i64,
+    ) -> Result<Arc<Lauf>, String> {
+        if !self.schnell_verlassen()? && self.anzahl() > 0 && !self.pausiert() {
+            self.save(now_ms)?;
+        }
+        self.clear();
+        guard(&self.speicher).pausiert = None;
+        let lauf = Lauf::neu(self, e, now_ms);
+        *guard(&self.schnell) = Some(lauf.clone());
+        lauf.gruenden(self);
+        self.apply_limits();
+        self.log(&format!(
+            "[schnell] Schnelldurchlauf über {} Jahre mit {} Städten gestartet (Seed {}, CPU {} %)",
+            lauf.einstellungen.jahre,
+            lauf.einstellungen.start_staedte,
+            lauf.seed,
+            lauf.einstellungen.cpu_prozent
+        ));
+        lauf.starten(self.clone());
+        Ok(lauf)
+    }
+
+    /// Setzt einen offenen Lauf aus seinem Zwischenstand fort (nach einem Neustart).
+    pub fn schnell_laden(self: &Arc<Self>, dir: &std::path::Path) -> Result<Arc<Lauf>, String> {
+        let lauf = self.schnell_einlesen(dir)?;
+        lauf.starten(self.clone());
+        Ok(lauf)
+    }
+
+    /// Liest einen Zwischenstand ein und setzt seine Städte in die Welt (ohne zu rechnen).
+    pub fn schnell_einlesen(&self, dir: &std::path::Path) -> Result<Arc<Lauf>, String> {
+        let z = schnell::zwischenstand_lesen(dir)?;
+        let lauf = Lauf::aus_zwischenstand(&z, dir.to_path_buf());
+        *guard(&self.schnell) = Some(lauf.clone());
+        let staende = z.lauf.staedte.clone();
+        let world = SavedWorld {
+            version: storage::WORLD_VERSION,
+            gespeichert: 0,
+            naechste_stadt: z.naechste_stadt,
+            staedte: z.staedte,
+        };
+        self.restore_with(
+            world,
+            &|city| match staende.iter().find(|s| s.nr == city.id) {
+                Some(rec) => schnell::stadt_config(&self.cfg, &rec.vorlage, rec.seed),
+                None => self.cfg.clone(),
+            },
+        );
+        self.log(&format!(
+            "[schnell] Lauf aus {} fortgesetzt (Jahr {})",
+            dir.display(),
+            lauf.stand().jahr()
+        ));
+        Ok(lauf)
+    }
+
+    /// Server beendet: Zwischenstand schreiben, Rechen-Thread beenden.
+    pub fn schnell_beenden(&self) {
+        if let Some(l) = self.schnell() {
+            if !l.ist_beendet() {
+                l.beenden();
+            }
+        }
     }
 }
 
@@ -686,6 +858,15 @@ impl Takt {
         wall_us: u64,
         thread_cpu: &dyn Fn() -> u64,
     ) -> bool {
+        // im Schnelldurchlauf rechnet der Lauf die Städte selbst
+        if welt.schnellmodus() {
+            self.tickers.clear();
+            self.cpu.clear();
+            self.last_proc = proc_cpu;
+            self.last_threads = 0;
+            self.last_save = now;
+            return false;
+        }
         let staedte = welt.staedte();
         self.tickers
             .retain(|id, _| staedte.iter().any(|s| s.id == *id));

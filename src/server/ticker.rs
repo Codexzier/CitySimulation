@@ -247,6 +247,35 @@ impl Ticker {
     }
 }
 
+/// Ausgabe im Schnelldurchlauf (B12, alle 2 s): gesammelte Änderungen ohne Figuren,
+/// Wetter und Kennzahlen; die Uhr darin steht auf 9 Uhr.
+pub fn schnell_frames(sim: &mut Simulation, mut events: Vec<Event>, now: i64, v1: bool) -> TickOut {
+    let mut out = TickOut::default();
+    if sim.weather_changed {
+        sim.weather_changed = false;
+        out.frames.push(json_frame("w", sim.current_weather()));
+        if v1 {
+            out.v1.push(json_frame("wetter", sim.current_weather()));
+        }
+    }
+    events.retain(|e| !is_figure_event(e));
+    if v1 {
+        out.v1.extend(super::api_v1::translate(sim, &events, now));
+    }
+    if !events.is_empty() {
+        let data = json!({ "sim": round(sim.sim_ms) as i64, "real": now, "ev": events });
+        out.frames.push(json_frame("d", &data));
+    }
+    let data =
+        json!({ "sim": round(sim.sim_ms) as i64, "real": now, "stats": sim.compute_stats() });
+    out.frames.push(json_frame("s", &data));
+    if v1 {
+        out.v1
+            .push(json_frame("uhr", &super::api_v1::uhr(sim, now)));
+    }
+    out
+}
+
 /// SSE-Nachricht mit JSON-Inhalt.
 pub fn json_frame<T: serde::Serialize + ?Sized>(event: &str, data: &T) -> Bytes {
     let text = serde_json::to_string(data).unwrap_or_else(|_| "null".into());

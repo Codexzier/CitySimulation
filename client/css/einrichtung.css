@@ -191,3 +191,12 @@ table.liste a { color: #8cbcf3; }
 .wahl label { display: flex; align-items: baseline; gap: 8px; margin: 4px 0; font-weight: 400; cursor: pointer; }
 .wahl:disabled, .feld.aus { opacity: 0.5; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+
+/* Schnelldurchlauf und Ergebnis */
+.schnellstand > div { margin: 3px 0; }
+.drei { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.drei h3 { font-size: 14px; margin: 4px 0; }
+.drei ol { margin: 0; padding-left: 22px; }
+.breit { overflow-x: auto; }
+.zeitleiste { margin: 0; padding-left: 22px; max-height: 420px; overflow-y: auto; }
+.zeitleiste li { margin: 2px 0; }

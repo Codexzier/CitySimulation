@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ergebnis des Schnelldurchlaufs · Stadtsimulation</title>
+  <link rel="stylesheet" href="/css/einrichtung.css">
+</head>
+<body>
+  <header class="kopf">
+    <h1>Stadtsimulation <span class="duenn">· Ergebnis des Schnelldurchlaufs</span></h1>
+    <nav class="stadtlinks" aria-label="Seiten"><a href="/einrichtung.html">Einrichtung</a></nav>
+  </header>
+  <main>
+    <div id="meldung" class="meldung" role="status" aria-live="polite"></div>
+    <section class="karte" aria-labelledby="h-lauf">
+      <h2 id="h-lauf">Lauf</h2>
+      <div id="lauf"></div>
+    </section>
+    <section class="karte" aria-labelledby="h-rang">
+      <h2 id="h-rang">Rangliste</h2>
+      <div id="rangliste" class="drei"></div>
+    </section>
+    <section class="karte" aria-labelledby="h-staedte">
+      <h2 id="h-staedte">Städte</h2>
+      <div class="breit">
+        <table class="liste">
+          <thead><tr>
+            <th>Stadt</th><th>Herkunft</th><th>Jahre</th><th>Ende</th><th>Wirtschaft</th>
+            <th>Höchststand</th><th>Einwohner am Ende</th><th>Generationen</th><th>Forschung</th>
+            <th>BIP je Kopf</th><th>Gini</th><th>Arbeitslos %</th><th>Zufriedenheit</th><th>Luft</th>
+            <th>Katastrophen</th><th>Taten (aufgeklärt)</th><th>Folgestädte</th>
+          </tr></thead>
+          <tbody id="staedte"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="karte" aria-labelledby="h-zeit">
+      <h2 id="h-zeit">Zeitleiste</h2>
+      <ol id="zeitleiste" class="zeitleiste"></ol>
+    </section>
+  </main>
+  <script type="module" src="/js/ergebnis.js"></script>
+</body>
+</html>

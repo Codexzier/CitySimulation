@@ -853,3 +853,85 @@ async fn api_v1_stream_sends_clock_then_changes_in_api_format() {
     assert!(seen.contains("event: figur\n"), "Figuren im API-Format");
     assert!(!seen.contains("event: a\n"), "keine Browser-Nachrichten");
 }
+
+const SCHNELL: &str = r#"{"jahre":500,"startStaedte":2,"cpuProzent":10,"seed":5,"staedte":[
+  {"name":"Alpha","wirtschaft":"zufaellig","einwohner":50,"bloecke":6,"steuer":10,"forschungswahl":"einwohner"},
+  {"name":"Beta","wirtschaft":"anarchie","einwohner":50,"bloecke":6,"steuer":10,"forschungswahl":"hand"}]}"#;
+
+async fn schnell_tag(a: &TestApp) -> u64 {
+    let v = json(call(a, "/api/schnelldurchlauf", &[]).await).await;
+    v["lauf"]["tag"].as_u64().unwrap_or(0)
+}
+
+#[tokio::test]
+async fn a_fast_run_starts_shows_nine_in_the_morning_and_reports_after_cancelling() {
+    let a = setup_app("schnell");
+    let res = post(&a, "/api/einrichtung/schnelldurchlauf/start", SCHNELL).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["schnelldurchlauf"]["aktiv"], true);
+    assert_eq!(v["staedte"].as_array().unwrap().len(), 2);
+    assert_eq!(v["staedte"][1]["wirtschaft"], "anarchie");
+    assert_eq!(
+        v["schnelldurchlauf"]["einstellungen"]["staedte"][1]["forschungswahl"],
+        "buergermeister"
+    );
+    // warten, bis ein Tag gerechnet ist
+    for _ in 0..200 {
+        if schnell_tag(&a).await > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(schnell_tag(&a).await > 0);
+    let z = json(call(&a, "/api/v1/staedte/1/zustand", &[]).await).await;
+    assert_eq!(z["uhr"]["uhr"], "09:00");
+    assert_eq!(z["uhr"]["nacht"], false);
+    let s = json(call(&a, "/stadt/1/api/statistik", &[]).await).await;
+    assert_eq!(s["stats"]["zeit"]["tageszeit"], 9.0);
+    assert_eq!(s["stats"]["zeit"]["schnelldurchlauf"], true);
+    // Speichern wie im Normalbetrieb gibt es nicht, Pause braucht das Kennwort
+    let res = post(&a, "/api/einrichtung/speichern", r#"{"kennwort":"geheim"}"#).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    let res = post(
+        &a,
+        "/api/einrichtung/schnelldurchlauf/pause",
+        r#"{"pause":true}"#,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = post(
+        &a,
+        "/api/einrichtung/schnelldurchlauf/pause",
+        r#"{"pause":true,"kennwort":"geheim"}"#,
+    )
+    .await;
+    let v = json(res).await;
+    assert_eq!(v["schnelldurchlauf"]["lauf"]["status"], "pausiert");
+    let res = post(
+        &a,
+        "/api/einrichtung/schnelldurchlauf/abbrechen",
+        r#"{"kennwort":"geheim"}"#,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let b = json(call(&a, "/api/schnelldurchlauf/bericht", &[]).await).await;
+    assert_eq!(b["lauf"]["status"], "abgebrochen");
+    assert_eq!(b["staedte"].as_array().unwrap().len(), 2);
+    assert_eq!(b["staedte"][0]["name"], "Alpha");
+    let ordner = std::fs::read_dir(a.data_dir.join("ergebnisse"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    for f in ["bericht.json", "staedte.csv", "jahre.csv"] {
+        assert!(ordner.join(f).exists(), "{f} fehlt");
+    }
+    // danach: neu beginnen ohne Speichern der Lauf-Städte
+    let res = post(&a, "/api/einrichtung/neu", r#"{"kennwort":"geheim"}"#).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["schnelldurchlauf"]["aktiv"], false);
+    assert_eq!(v["staedte"].as_array().unwrap().len(), 0);
+}

@@ -594,6 +594,37 @@ mehrere Städte über die Einrichtungsseite laufen.
 
 Die Umgebungsvariablen sind nur die Vorbelegung; die Seite speichert ihre Werte in
 `data/einstellungen.json`. Das Test-Tempo gibt es nur, solange genau eine Stadt läuft.
+Ab einem Tempo von x5.000 steht das Licht fest auf 9 Uhr morgens.
+
+### Schnelldurchlauf
+
+Reiter „Schnelldurchlauf“ auf der Einrichtungsseite: rechnet 500–10.000 Jahre mit 1–8
+Startstädten ohne jede Eingabe und schreibt am Ende einen Bericht über alle Städte, auch
+die ausgestorbenen und die Folgestädte. Gedacht für den PC.
+
+1. Jahre, Startstädte, CPU-Grenze (10–90 % aller Kerne, Standard 50 %) und Seed wählen;
+   je Stadt Name, Wirtschaftsart (fünf Systeme oder „zufällig“), Starteinwohner,
+   Kartengröße, Startsteuer und wer die Forschung wählt (Einwohner oder Bürgermeister).
+   Optional „Einwohner je Stadt höchstens“; die Seite schätzt daraus die Dauer.
+2. „Schnelldurchlauf starten“. Laufende Städte werden vorher gespeichert und beendet.
+3. Der Reiter zeigt Jahr, Restzeit, CPU und die Zahl der Städte; „Pause“ hält an,
+   „Abbrechen“ schreibt den Bericht bis zum erreichten Jahr. Jede Stadt lässt sich wie
+   gewohnt in 3D ansehen; dort steht „Jahr x, Tag y“ statt der Uhrzeit, das Licht bleibt
+   auf 9 Uhr, Figuren gibt es nicht.
+4. Ergebnis unter `/ergebnis.html` und in `data/ergebnisse/lauf-<Datum>/`:
+   `bericht.json` (alles), `staedte.csv` (eine Zeile je Stadt), `jahre.csv` (eine Zeile je
+   Stadt und Jahr). Danach geht es mit „Alle Städte beenden und neu gründen“ oder einem
+   Spielstand im Normalbetrieb weiter.
+
+So rechnet der Lauf: Jede Stadt rechnet ganze Tage in einem Schritt (Tagesschritt, ohne
+Wege und Figuren, etwa 19-mal schneller als Minute für Minute). Alle Städte rechnen einen
+Tag gleichzeitig, je Stadt ein Thread mit niedrigster Priorität (bei weniger erlaubten
+Kernen teilen sie sich Threads); danach kommen Folgestädte und Jahreswerte. Folgestädte
+entstehen automatisch, höchstens 8 Städte leben gleichzeitig, eine ausgestorbene Stadt gibt
+ihren Platz frei. Die CPU-Grenze gilt für den ganzen Prozess über ein Fenster von 1 s. Alle
+100 Jahre entsteht ein Zwischenstand; nach einem Neustart des Servers läuft der Lauf von
+dort weiter, mit gleichem Seed genau gleich. Handel und Krieg lassen sich schon an- und
+ausschalten, wirken aber erst mit dem nächsten Ausbau.
 
 ## Leistung (Raspberry Pi 3)
 
@@ -949,6 +980,9 @@ cargo clippy --all-targets      # Hinweise zum Code
 - `tests/characterization.rs` prüft das Gesamtverhalten: gleicher Seed ergibt dieselbe
   Stadt, Spielstände der Node-Fassung (`tests/fixtures/`) laden ohne Verlust.
 - `tests/http_*.rs` prüfen Webseite, Abfragen und Live-Datenstrom.
+- `tests/tagesschritt.rs` vergleicht den Tagesschritt mit der Minutenrechnung (nach zwei
+  Jahren innerhalb von 15 %) und misst das Tempo; nur im Release-Bau:
+  `cargo test --release --test tagesschritt -- --ignored`.
 - Die TFT-Anzeige hat eigene Tests: `cd tft && cargo test` (Stadtwechsel, Standby und
   Bildschirmschoner, Kamerafahrt, Aufteilung, Zeichnen, HTTP gegen einen Testserver).
 - Uhr, Zufall und Ausgaben sind austauschbar (`WallClock`, Seed, `LogFn`), damit Tests
@@ -968,6 +1002,8 @@ src/server/storage.rs        Spielstand v4 mit 10 Sicherungen, Migration aus v3
 src/server/settings.rs       Einstellungen der Einrichtungsseite (einstellungen.json)
 src/server/setup.rs          Abfragen der Einrichtungsseite (/api/einrichtung/…)
 src/server/api_v1.rs         lesende API /api/v1 mit OpenAPI-Beschreibung und Datenstrom
+src/server/schnell.rs        Schnelldurchlauf: Gleichschritt, CPU-Regler, Zwischenstand, Endbericht
+client/ergebnis.html         Ergebnis des Schnelldurchlaufs (js/ergebnis.js)
 client/einrichtung.html      Einrichtungsseite (js/setup.js, css/einrichtung.css)
 src/config.rs                Einstellungen aus Umgebungsvariablen
 src/server/http.rs           Abfragen (/api/…), Live-Datenstrom (/events), /stadt/<nr>/
@@ -979,6 +1015,7 @@ src/sim/world.rs             Karte: Blöcke, Grundstücke, Viertel, Straßenbau
 src/sim/expansion.rs         Stadterweiterung: volle Karte wächst um einen Ring von Blöcken
 src/sim/population.rs        Zuzug, Wohnungssuche für Haushalte, Häuser, Umzüge, Tod
 src/sim/routine.rs           Tagesablauf und Wege
+src/sim/daystep.rs           Tagesschritt: ganzer Tag in einem Schritt für den Schnelldurchlauf
 src/sim/transit.rs, tram.rs  Ringbahn, Straßenbahnplanung (A* mit Abrisskosten), Fahrpläne
 src/sim/paths.rs             Wegsuche für Fußgänger und Autos
 src/sim/calendar.rs          Tag, Jahr (80 Tage), Jahreszeit

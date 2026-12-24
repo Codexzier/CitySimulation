@@ -898,7 +898,10 @@ impl Simulation {
                 self.separate(a, b);
                 continue;
             }
-            let (ra, rb) = (&self.residents[&a], &self.residents[&b]);
+            // ein Umzug an der Höchstzahl kann ein Paar weiter oben schon fortgeschickt haben
+            let (Some(ra), Some(rb)) = (self.residents.get(&a), self.residents.get(&b)) else {
+                continue;
+            };
             if ra.stand != Familienstand::Beziehung {
                 continue;
             }
@@ -1059,7 +1062,10 @@ impl Simulation {
         }
         let now = self.sim_ms;
         for (a, b) in self.couples() {
-            let (ra, rb) = (&self.residents[&a], &self.residents[&b]);
+            // an der Höchstzahl wandern Haushalte für ihr Kind aus: dann fehlt ein Paar der Liste
+            let (Some(ra), Some(rb)) = (self.residents.get(&a), self.residents.get(&b)) else {
+                continue;
+            };
             let together = ra.home.is_some() && ra.home == rb.home;
             let settled = ra.stand == Familienstand::Verheiratet
                 || (together && now - ra.paar_seit >= EHE_NACH_TAGEN * DAY);
@@ -1622,6 +1628,71 @@ mod tests {
 
     mod births {
         use super::*;
+
+        #[test]
+        fn a_couple_sent_away_earlier_in_the_same_round_is_skipped() {
+            // Paar (a, b) mit Tochter c in der Ausbildung; c hat einen Partner d in derselben
+            // Wohnung. An der Höchstzahl wandert der Haushalt von a für ein Kind aus, c mit
+            // ihm: das Paar (c, d) steht danach noch in der Liste dieser Runde.
+            let mut s = city(0, 8);
+            let (a, b) = adult_pair(&mut s, true, false);
+            let home = s.residents[&a].home.unwrap();
+            let mut eig = s.random_traits();
+            eig.familie = 90;
+            let mut c = s.make_resident(true, eig, None);
+            let start = s.career_start_days(&c);
+            s.set_age(&mut c, start - 30.0);
+            c.eltern = vec![a, b];
+            let c = s.add_resident(c, home);
+            let mut d = s.make_resident(false, eig, None);
+            s.set_age(&mut d, start + 1.0);
+            let d = s.add_resident(d, home);
+            for (x, y) in [(c, d), (d, c)] {
+                s.set_resident(x, |r| {
+                    r.partner = Some(y);
+                    r.stand = Familienstand::Beziehung;
+                    r.paar_seit = 1.0;
+                });
+            }
+            for p in [a, b] {
+                s.set_resident(p, |r| r.kinder.push(c));
+            }
+            assert!(s.household(a).contains(&c));
+            assert!(s.phase(&s.residents[&c]) < Phase::Beruf);
+            // alle Wohnungen voll, keine neuen: an der Höchstzahl
+            let homes: Vec<u32> = s
+                .buildings
+                .values()
+                .filter(|b| b.kind == BuildingKind::Wohnen)
+                .map(|b| b.id)
+                .collect();
+            for h in homes {
+                loop {
+                    let b = &s.buildings[&h];
+                    if b.bewohner.len() >= s.capacity(b.level) {
+                        break;
+                    }
+                    let eig = s.random_traits();
+                    let mut r = s.make_resident(true, eig, None);
+                    s.set_age(&mut r, 40.0);
+                    s.add_resident(r, h);
+                }
+            }
+            s.perf.limit_einwohner = s.residents.len() as f64;
+            for _ in 0..25 {
+                if !s.residents.contains_key(&a) {
+                    break;
+                }
+                s.sim_ms += DAY;
+                s.births();
+            }
+            assert!(
+                !s.residents.contains_key(&a),
+                "der Haushalt ist ausgewandert"
+            );
+            assert!(!s.residents.contains_key(&c));
+            assert_eq!(s.residents[&d].partner, None);
+        }
 
         #[test]
         fn birth_needs_a_partner_and_inherits_from_both() {

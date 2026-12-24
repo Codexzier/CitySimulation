@@ -196,6 +196,127 @@ function render() {
   if (document.activeElement !== $('massstab')) $('massstab').value = e.massstabM;
   promptAnzeigen();
   leistungAnzeigen();
+  schnellAnzeigen();
+}
+
+// ------------------------------------------------------------------ Schnelldurchlauf
+let schnellGeladen = false;
+
+function dauer(s) {
+  if (!Number.isFinite(s)) return '–';
+  if (s < 90) return `${zahl(Math.max(1, Math.round(s)))} s`;
+  if (s < 5400) return `${zahl(Math.round(s / 60))} min`;
+  if (s < 48 * 3600) return `${zahl((s / 3600).toFixed(1))} h`;
+  return `${zahl((s / 86400).toFixed(1))} Tage`;
+}
+
+function schnellVorlagenAnzeigen(e) {
+  const sv = view.schnelldurchlauf;
+  const n = Number($('sStaedte').value) || e.startStaedte;
+  const wahl = `<option value="zufaellig">zufällig</option>` + view.wirtschaften
+    .map((w) => `<option value="${w.key}">${esc(w.name)}</option>`).join('');
+  const forschung = view.forschungswahlen.filter((w) => w.key !== 'hand')
+    .map((w) => `<option value="${w.key}">${esc(w.name)}</option>`).join('');
+  $('schnellVorlagen').innerHTML = e.staedte.slice(0, n).map((v, i) => `
+    <div class="vorlage schnell" data-i="${i}">
+      <h3>Stadt ${i + 1}</h3>
+      <div class="feld"><label for="s${i}name">Name</label>
+        <input type="text" id="s${i}name" data-f="name" maxlength="40" value="${esc(v.name)}"></div>
+      <div class="feld"><label for="s${i}wirtschaft">Wirtschaftsart</label>
+        <select id="s${i}wirtschaft" data-f="wirtschaft">${wahl}</select></div>
+      <div class="feld"><label for="s${i}forschungswahl">Forschung wählt</label>
+        <select id="s${i}forschungswahl" data-f="forschungswahl">${forschung}</select></div>
+      <div class="zwei">
+        <div class="feld"><label for="s${i}einwohner">Starteinwohner</label>
+          <input type="number" id="s${i}einwohner" data-f="einwohner" min="50" max="${Math.min(2000, sv.einwohnerJeStadt)}" step="10" value="${v.einwohner}"></div>
+        <div class="feld"><label for="s${i}bloecke">Kartengröße (Blöcke)</label>
+          <input type="number" id="s${i}bloecke" data-f="bloecke" min="6" max="16" value="${v.bloecke}"></div>
+        <div class="feld"><label for="s${i}steuer">Startsteuer %</label>
+          <input type="number" id="s${i}steuer" data-f="steuer" min="0" max="60" step="5" value="${v.steuer}"></div>
+      </div>
+    </div>`).join('');
+  e.staedte.slice(0, n).forEach((v, i) => {
+    $(`s${i}wirtschaft`).value = v.wirtschaft;
+    $(`s${i}forschungswahl`).value = v.forschungswahl;
+  });
+}
+
+function schnellLesen() {
+  const e = view.schnelldurchlauf.einstellungen;
+  const staedte = e.staedte.map((v) => ({ ...v }));
+  for (const karte of document.querySelectorAll('.vorlage.schnell')) {
+    const v = staedte[Number(karte.dataset.i)];
+    for (const inp of karte.querySelectorAll('[data-f]')) {
+      v[inp.dataset.f] = inp.type === 'number' ? Number(inp.value) : inp.value;
+    }
+  }
+  const seed = $('sSeed').value.trim();
+  const maxEw = $('sMaxEw').value.trim();
+  return {
+    jahre: Number($('sJahre').value),
+    startStaedte: Number($('sStaedte').value),
+    cpuProzent: Number($('sCpu').value),
+    staedte,
+    handelKrieg: $('sHandel').checked,
+    seed: seed === '' ? null : Number(seed),
+    maxEinwohner: maxEw === '' ? null : Number(maxEw),
+  };
+}
+
+// Laufzeit wie auf dem Server geschätzt: Tage × Städte × Einwohner × Rechenzeit je Einwohner
+function schnellSchaetzen() {
+  const sv = view.schnelldurchlauf;
+  const jahre = Number($('sJahre').value);
+  const cpu = Number($('sCpu').value);
+  const n = Number($('sStaedte').value);
+  const maxEw = Number($('sMaxEw').value) || Infinity;
+  const ew = Math.min(maxEw, sv.einwohnerJeStadt);
+  const budget = cpu / 100 * sv.kerne;
+  const zeit = (staedte) => jahre * 80 * staedte * ew * sv.msJeEinwohnerTag / 1000 / Math.min(budget, staedte);
+  $('sJahreWert').textContent = `${zahl(jahre)} Jahre`;
+  $('sCpuWert').textContent = `${cpu} %`;
+  $('sCpuSub').textContent = `${zahl(budget.toFixed(1))} von ${sv.kerne} Kernen; die Rechen-Threads laufen mit niedrigster Priorität, der PC bleibt bedienbar.`;
+  $('sMaxEwSub').textContent = `Der Arbeitsspeicher reicht für ${zahl(sv.einwohnerJeStadt)} Einwohner je Stadt.`;
+  $('schnellSchaetzung').textContent = `Geschätzte Dauer, wenn jede Stadt ${zahl(ew)} Einwohner erreicht: `
+    + `mit ${n} ${n === 1 ? 'Stadt' : 'Städten'} etwa ${dauer(zeit(n))}, mit 8 Städten etwa ${dauer(zeit(8))}`
+    + ' (gemessen auf einem Kern mit 2,1 GHz; ein aktueller PC ist meist schneller). Kleinere Städte rechnen entsprechend schneller.';
+}
+
+function schnellAnzeigen() {
+  const sv = view.schnelldurchlauf;
+  if (!sv) return;
+  const lauf = sv.lauf;
+  const aktiv = lauf && (lauf.status === 'laeuft' || lauf.status === 'pausiert');
+  $('schnellLauf').hidden = !lauf;
+  $('schnellForm').hidden = !!aktiv;
+  if (lauf) {
+    const st = lauf.staedte;
+    const status = { laeuft: 'läuft', pausiert: 'pausiert', fertig: 'fertig', abgebrochen: 'abgebrochen' }[lauf.status];
+    $('schnellStand').innerHTML = `
+      <div><strong>Jahr ${zahl(lauf.jahr)} von ${zahl(lauf.zielJahre)}</strong> · ${esc(status)}${lauf.grund ? ` (${esc(lauf.grund)})` : ''}</div>
+      <div class="sub">${aktiv && lauf.restSekunden != null ? `Restzeit etwa ${dauer(lauf.restSekunden)} · ` : ''}Rechenzeit ${dauer(lauf.rechenzeitSekunden)} · CPU ${zahl(lauf.cpuProzent)} % von ${zahl(lauf.cpuGrenze)} %</div>
+      <div class="sub">Städte: ${zahl(st.laufend)} laufend, ${zahl(st.ausgestorben)} ausgestorben, ${zahl(st.erobert)} erobert, ${zahl(st.gesamt)} insgesamt · ${zahl(lauf.reisende)} Reisende · Seed ${lauf.seed}</div>
+      <div class="sub">Ergebnisse und Zwischenstand: <code>data/${esc(lauf.ordner)}/</code></div>`;
+    $('schnellPause').hidden = !aktiv;
+    $('schnellAbbrechen').hidden = !aktiv;
+    $('schnellPause').textContent = lauf.status === 'pausiert' ? 'Fortsetzen' : 'Pause';
+    $('schnellErgebnis').textContent = aktiv ? 'Zwischenbericht ansehen' : 'Ergebnis ansehen';
+  }
+  if (aktiv || document.activeElement?.closest?.('#schnellForm')) return;
+  const e = sv.einstellungen;
+  if (!schnellGeladen) {
+    $('sStaedte').innerHTML = Array.from({ length: sv.staedteMax }, (_, i) =>
+      `<option value="${i + 1}">${i + 1} ${i ? 'Städte' : 'Stadt'}</option>`).join('');
+    schnellGeladen = true;
+  }
+  $('sJahre').value = e.jahre;
+  $('sStaedte').value = e.startStaedte;
+  $('sCpu').value = e.cpuProzent;
+  $('sSeed').value = e.seed ?? '';
+  $('sMaxEw').value = e.maxEinwohner ?? '';
+  $('sHandel').checked = e.handelKrieg;
+  schnellVorlagenAnzeigen(e);
+  schnellSchaetzen();
 }
 
 // TFT-Anzeige am Pi: Standby oder Bildschirmschoner nach der Wartezeit
@@ -324,6 +445,27 @@ function leistung() {
   };
 }
 
+for (const id of ['sJahre', 'sCpu', 'sMaxEw']) $(id).addEventListener('input', schnellSchaetzen);
+$('sStaedte').addEventListener('change', () => {
+  view.schnelldurchlauf.einstellungen.staedte = schnellLesen().staedte;
+  schnellVorlagenAnzeigen({ ...view.schnelldurchlauf.einstellungen, startStaedte: Number($('sStaedte').value) });
+  schnellSchaetzen();
+});
+$('schnellStart').addEventListener('click', async () => {
+  const laufen = view.staedte.length > 0 && !view.schnelldurchlauf.aktiv;
+  if (laufen && !confirm('Die laufenden Städte werden gespeichert und beendet. Schnelldurchlauf starten?')) return;
+  melden('Schnelldurchlauf startet …');
+  await senden('/api/einrichtung/schnelldurchlauf/start', schnellLesen(), 'Schnelldurchlauf gestartet.');
+});
+$('schnellPause').addEventListener('click', () => {
+  const an = view.schnelldurchlauf.lauf?.status !== 'pausiert';
+  senden('/api/einrichtung/schnelldurchlauf/pause', { pause: an }, an ? 'Schnelldurchlauf pausiert.' : 'Schnelldurchlauf läuft weiter.');
+});
+$('schnellAbbrechen').addEventListener('click', () => {
+  if (!confirm('Schnelldurchlauf abbrechen? Der Bericht entsteht bis zum erreichten Jahr.')) return;
+  senden('/api/einrichtung/schnelldurchlauf/abbrechen', {}, 'Abgebrochen, der Bericht ist geschrieben.');
+});
+
 $('uebernehmen').addEventListener('click', () => senden('/api/einrichtung/einstellungen', leistung(), 'Einstellungen übernommen.'));
 $('gruenden').addEventListener('click', async () => {
   melden('Städte werden gegründet …');
@@ -394,3 +536,12 @@ setInterval(() => {
   if (document.hidden || document.activeElement?.closest?.('.vorlage, .folge, .feld')) return;
   laden().catch(() => {});
 }, 15000);
+// im Schnelldurchlauf den Stand alle 2 s holen
+setInterval(async () => {
+  if (document.hidden || !view?.schnelldurchlauf?.aktiv) return;
+  try {
+    const res = await fetch('/api/schnelldurchlauf', { cache: 'no-store' });
+    view.schnelldurchlauf = await res.json();
+    schnellAnzeigen();
+  } catch { /* nächster Versuch */ }
+}, 2000);

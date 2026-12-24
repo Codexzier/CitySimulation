@@ -276,7 +276,7 @@ impl Simulation {
                 gedrosselt: self.perf.gedrosselt,
                 rate: self.perf.rate_ist.min(self.rate()).round(),
             },
-            zeit: self.cal.clock_info(self.sim_ms),
+            zeit: self.clock_info(),
             wetter: self.weather.aktuell.clone(),
             versorgung: self.supply_stats(),
             forschung: self.research_summary(),

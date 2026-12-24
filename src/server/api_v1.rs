@@ -582,7 +582,7 @@ pub fn verkehr(sim: &Simulation, real_now: i64) -> Value {
 
 /// Uhr der Stadt mit Abgleich von Server- und Simulationszeit.
 pub fn uhr(sim: &Simulation, real_now: i64) -> Value {
-    let c = sim.cal.clock_info(sim.sim_ms);
+    let c = sim.clock_info();
     json!({
         "serverzeit": real_now,
         "uhr": c.uhr,

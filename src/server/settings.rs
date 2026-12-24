@@ -6,6 +6,7 @@
 //! Kartengröße und Startsteuer (Vorlagen) gelten nur beim Gründen einer Stadt.
 
 use crate::config::Config;
+use crate::server::schnell::SchnellEinstellungen;
 use crate::sim::economy::System;
 use crate::sim::steering::Forschungswahl;
 use serde::{Deserialize, Serialize};
@@ -184,6 +185,9 @@ pub struct Einstellungen {
     /// Folgestädte ohne Bestätigung gründen (B10, Rückfrage R7; Standard bestätigen)
     #[serde(default)]
     pub folgestaedte_automatisch: bool,
+    /// Reiter „Schnelldurchlauf“ (B12): gilt beim nächsten Start eines Laufs
+    #[serde(default)]
+    pub schnelldurchlauf: SchnellEinstellungen,
 }
 
 fn massstab_vorgabe() -> f64 {
@@ -204,6 +208,7 @@ pub struct Aenderung {
     pub vorlagen: Option<Vec<Vorlage>>,
     pub tft: Option<TftEinstellungen>,
     pub folgestaedte_automatisch: Option<bool>,
+    pub schnelldurchlauf: Option<SchnellEinstellungen>,
 }
 
 impl Einstellungen {
@@ -232,6 +237,7 @@ impl Einstellungen {
             vorlagen: (0..START_STAEDTE_MAX as usize).map(vorlage).collect(),
             tft: TftEinstellungen::default(),
             folgestaedte_automatisch: false,
+            schnelldurchlauf: SchnellEinstellungen::default(),
         };
         e.begrenzen(ram);
         e
@@ -260,6 +266,7 @@ impl Einstellungen {
             .ruhe_minuten
             .clamp(RUHE_MINUTEN_MIN, RUHE_MINUTEN_MAX);
         let max_ew = self.max_einwohner_je_stadt().max(EINWOHNER_MIN as f64) as u32;
+        self.schnelldurchlauf.begrenzen(max_ew);
         for name in NAMEN.iter().skip(self.vorlagen.len()) {
             self.vorlagen.push(Vorlage {
                 name: name.to_string(),
@@ -355,6 +362,9 @@ impl Einstellungen {
         }
         if let Some(v) = a.folgestaedte_automatisch {
             neu.folgestaedte_automatisch = v;
+        }
+        if let Some(v) = a.schnelldurchlauf {
+            neu.schnelldurchlauf = v;
         }
         neu.begrenzen(ram);
         // die Obergrenze bleibt mindestens bei den laufenden Städten

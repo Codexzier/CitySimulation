@@ -36,6 +36,8 @@ let infoTimer = null;
 // ?tageszeit=12 hält die Beleuchtung auf einer festen Uhrzeit (z. B. für Bildschirmfotos)
 const params = new URLSearchParams(location.search);
 const fixedHod = params.has('tageszeit') ? Number(params.get('tageszeit')) : null;
+// Schnelldurchlauf und sehr hohes Test-Tempo: der Server gibt die Stunde des Lichts vor (9 Uhr)
+let serverHod = null;
 // ?wetter=regen|schnee|nebel|klar zeigt ein bestimmtes Wetter (nur Darstellung)
 const weatherOverride = params.has('wetter') ? { typ: params.get('wetter'), wolken: params.get('wetter') === 'klar' ? 5 : 90 } : null;
 
@@ -213,6 +215,7 @@ function onInit(init) {
   if (init.stats.leben?.ausgestorben) ending.load();
   if (research.open) research.load();
   env.air = init.stats.luft.index;
+  serverHod = init.stats.zeit?.tageszeit ?? null;
   rig.setBounds(init.world.size);
   if (first) rig.overview(init.world.size, camera.aspect);
   applyQuality(perf.settings, perf.level);
@@ -302,6 +305,7 @@ function connect() {
     economy.update(msg.stats.wirtschaft);
     situation.update(msg.stats.katastrophen, msg.stats.kriminalitaet);
     env.air = msg.stats.luft.index;
+    serverHod = msg.stats.zeit?.tageszeit ?? null;
   });
   es.addEventListener('w', (e) => {
     const w = JSON.parse(e.data);
@@ -347,7 +351,7 @@ function frame(now) {
   env.update(sim, now, dt, {
     cycleMs: initData.cfg.cycleMs, center: rig.target, cameraDistance: rig.distance, camera, height,
     lamps: city.lamps, carFronts: agents.carFronts, factoryTops: city.factoryTops, quality: perf.level,
-    snowUniform: city.snowUniform, fixedHod,
+    snowUniform: city.snowUniform, fixedHod: fixedHod ?? serverHod,
   });
   const sp = selectionPosition();
   marker.visible = !!sp;

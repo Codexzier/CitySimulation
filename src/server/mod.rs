@@ -5,6 +5,7 @@ pub mod export;
 pub mod http;
 pub mod hub;
 pub mod privileges;
+pub mod schnell;
 pub mod settings;
 pub mod setup;
 pub mod storage;
