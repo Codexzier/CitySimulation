@@ -190,9 +190,20 @@ fn node_save_buildings_get_catalog_keys_with_same_models() {
     for (id, model) in models {
         let b = &s.buildings[&id];
         assert!(catalog::get(&b.key).is_some(), "Schlüssel {}", b.key);
+        // Schlüssel mit eigenem Modell (Fabriken) zeigen dieses; die Kenney-Variante bleibt erhalten
+        let expected = if catalog::EIGENE_MODELLE.contains(&b.key.as_str()) {
+            assert_eq!(
+                catalog::variant_of_model(&b.key, &model),
+                Some(b.variante),
+                "Gebäude {id}"
+            );
+            format!("eigen/{}", b.key)
+        } else {
+            model
+        };
         assert_eq!(
-            catalog::legacy_model(&b.key, b.variante).as_deref(),
-            Some(model.as_str()),
+            catalog::legacy_model(&b.key, b.variante),
+            Some(expected),
             "Gebäude {id}"
         );
     }

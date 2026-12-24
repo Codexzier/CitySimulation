@@ -158,12 +158,33 @@ fn letters(from: u8, to: u8) -> impl Iterator<Item = char> {
 }
 
 /// Schlüssel mit eigenem Modell (AiModellCreator, `Assets/modelle/<schlüssel>.glb`).
-pub const EIGENE_MODELLE: &[&str] = &["bauernhof", "lager", "stadtwerke", "reservekraftwerk"];
+/// Ein eigenes Modell gilt für alle Varianten des Schlüssels; die Fabriken nutzen
+/// damit nicht mehr die gemeinsamen Kenney-Industriemodelle.
+#[rustfmt::skip]
+pub const EIGENE_MODELLE: &[&str] = &[
+    "bauernhof", "lager", "stadtwerke", "reservekraftwerk",
+    "fabrik_metall", "fabrik_maschinenbau", "fabrik_chemie", "fabrik_energie",
+    "fabrik_logistik", "fabrik_textil", "fabrik_lebensmittel",
+    "klaerwerk", "recyclingzentrum", "luftreinigungsturm",
+    "schule", "universitaet", "universitaet_anbau", "forschungszentrum", "rathaus",
+    "gewerbe", "buero", "krankenhaus",
+    "polizei", "gericht", "gefaengnis", "feuerwache",
+    "sportplatz", "bibliothek", "theater", "museum", "schwimmbad", "stadion",
+    "hobby_treffpunkt",
+];
 
-/// Modelle als Übergang (Variante = Index): Kenney-Kits und eigene Modelle. Leer = immer Quader.
+/// Modelle als Übergang (Variante = Index): eigenes Modell, sonst Kenney-Kits. Leer = immer Quader.
 pub fn legacy_pool(key: &str) -> Vec<String> {
+    if EIGENE_MODELLE.contains(&key) {
+        return vec![format!("eigen/{key}")];
+    }
+    kenney_pool(key)
+}
+
+/// Kenney-Modelle je Schlüssel (Variante = Index). Bei Fabriken nur noch für alte
+/// Spielstände, damit deren Variante beim Laden erhalten bleibt.
+fn kenney_pool(key: &str) -> Vec<String> {
     match key {
-        k if EIGENE_MODELLE.contains(&k) => vec![format!("eigen/{k}")],
         "wohnen_1" => letters(b'a', b'u')
             .map(|c| format!("suburban/building-type-{c}"))
             .collect(),
@@ -196,17 +217,20 @@ pub fn new_variants(key: &str) -> Vec<u8> {
     (0..pool).filter(|v| !reserved.contains(v)).collect()
 }
 
-/// Modellpfad für Schlüssel und Variante, falls es ein Kenney-Modell gibt.
+/// Modellpfad für Schlüssel und Variante, falls es ein Modell gibt. Eigene Modelle
+/// gelten für jede Variante, auch für Fabriken aus Spielständen mit Kenney-Variante.
 pub fn legacy_model(key: &str, variante: u8) -> Option<String> {
+    if EIGENE_MODELLE.contains(&key) {
+        return Some(format!("eigen/{key}"));
+    }
     legacy_pool(key).into_iter().nth(variante as usize)
 }
 
-/// Variante eines alten Modellpfads (Spielstände vor dem Katalog).
+/// Variante eines alten Modellpfads (Spielstände vor dem Katalog), auch eines
+/// Kenney-Modells bei Schlüsseln, die inzwischen ein eigenes Modell haben.
 pub fn variant_of_model(key: &str, model: &str) -> Option<u8> {
-    legacy_pool(key)
-        .iter()
-        .position(|m| m == model)
-        .map(|i| i as u8)
+    let find = |pool: Vec<String>| pool.iter().position(|m| m == model).map(|i| i as u8);
+    find(legacy_pool(key)).or_else(|| find(kenney_pool(key)))
 }
 
 impl BuildingType {
@@ -345,21 +369,51 @@ mod tests {
             assert_eq!(variant_of_model("wohnen_2", &m), Some(3));
             assert_eq!(
                 legacy_model("fabrik_chemie", 19).as_deref(),
-                Some("industrial/building-t")
+                Some("eigen/fabrik_chemie")
             );
         }
 
         #[test]
         fn own_models_map_to_eigen_kit() {
-            assert_eq!(legacy_model("bauernhof", 0).as_deref(), Some("eigen/bauernhof"));
-            assert_eq!(legacy_model("reservekraftwerk", 0).as_deref(), Some("eigen/reservekraftwerk"));
-            assert_eq!(legacy_model("lager", 1), None);
+            assert_eq!(
+                legacy_model("bauernhof", 0).as_deref(),
+                Some("eigen/bauernhof")
+            );
+            assert_eq!(
+                legacy_model("reservekraftwerk", 0).as_deref(),
+                Some("eigen/reservekraftwerk")
+            );
+            assert_eq!(
+                legacy_model("klaerwerk", 0).as_deref(),
+                Some("eigen/klaerwerk")
+            );
+            assert_eq!(legacy_model("lager", 1).as_deref(), Some("eigen/lager"));
             assert_eq!(variant_of_model("stadtwerke", "eigen/stadtwerke"), Some(0));
         }
 
         #[test]
-        fn new_types_have_no_model() {
-            assert_eq!(legacy_model("klaerwerk", 0), None);
+        fn factories_from_old_saves_keep_a_model() {
+            // Spielstände mit Kenney-Variante 0 bis 19 zeigen das eigene Fabrikmodell
+            assert_eq!(
+                legacy_model("fabrik_chemie", 7).as_deref(),
+                Some("eigen/fabrik_chemie")
+            );
+            assert_eq!(
+                variant_of_model("fabrik_metall", "industrial/building-c"),
+                Some(2)
+            );
+        }
+
+        #[test]
+        fn every_catalog_type_has_a_model() {
+            for b in CATALOG {
+                assert!(legacy_model(b.key, 0).is_some(), "{} ohne Modell", b.key);
+            }
+        }
+
+        #[test]
+        fn unknown_variants_and_keys_have_no_model() {
+            assert_eq!(legacy_model("unbekannt", 0), None);
             assert_eq!(legacy_model("wohnen_1", 200), None);
             assert_eq!(variant_of_model("wohnen_1", "commercial/building-a"), None);
         }
@@ -377,10 +431,11 @@ mod tests {
         }
 
         #[test]
-        fn types_without_models_have_no_variants() {
-            assert!(new_variants("klaerwerk").is_empty());
+        fn own_models_have_one_variant() {
+            assert!(new_variants("unbekannt").is_empty());
             assert_eq!(new_variants("lager"), vec![0]);
-            assert_eq!(new_variants("fabrik_metall").len(), 20);
+            assert_eq!(new_variants("fabrik_metall"), vec![0]);
+            assert_eq!(new_variants("wohnen_1").len(), 21);
         }
     }
 

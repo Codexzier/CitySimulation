@@ -16,8 +16,21 @@ const FIT = { suburban: 1.85, commercial: 1.8, industrial: 1.9, eigen: 1.8 };
 const RECENTER = new Set(['suburban', 'commercial', 'industrial', 'eigen']);
 // Eigene Modelle (AiModellCreator) bringen ihre Textur mit: Material je Modell statt je Kit.
 const OWN_TEXTURE = new Set(['eigen']);
-// Eingangsseite eigener Modelle auf +Z drehen (wie die Kenney-Gebäude); Bauernhof und Stadtwerke zeigen nach -X.
-const FRONT_YAW = { 'eigen/bauernhof': Math.PI / 2, 'eigen/stadtwerke': Math.PI / 2 };
+// Eingangsseite eigener Modelle auf +Z drehen (wie die Kenney-Gebäude): +π/2 für Modelle,
+// deren Eingang nach -X zeigt, -π/2 für +X. Beim Klärwerk liegt so die lange Seite an der Straße.
+const QUARTER = Math.PI / 2;
+const FRONT_YAW = {
+  'eigen/bauernhof': QUARTER, 'eigen/stadtwerke': QUARTER, 'eigen/feuerwache': QUARTER, 'eigen/gewerbe': QUARTER,
+  'eigen/hobby_treffpunkt': QUARTER, 'eigen/klaerwerk': QUARTER, 'eigen/schwimmbad': QUARTER, 'eigen/theater': QUARTER,
+  'eigen/krankenhaus': -QUARTER, 'eigen/museum': -QUARTER, 'eigen/recyclingzentrum': -QUARTER, 'eigen/universitaet_anbau': -QUARTER,
+};
+// Breite (x, entlang der Straße) und Tiefe (z), in die ein eigenes Modell passt; sonst FIT.
+// Große Gebäude stehen auf 2 oder 4 Grundstücken, schmale und kleine sollen nicht riesig wirken.
+const OWN_FIT = {
+  'eigen/krankenhaus': [3.6, 1.8], 'eigen/klaerwerk': [3.6, 1.8], 'eigen/stadion': [3.6, 3.6],
+  'eigen/luftreinigungsturm': [1.0, 1.0], 'eigen/gewerbe': [1.2, 1.2], 'eigen/bibliothek': [1.5, 1.5],
+  'eigen/hobby_treffpunkt': [1.4, 1.4],
+};
 export const WALK_FRAMES = 4;
 
 export class Assets {
@@ -158,7 +171,9 @@ export class Assets {
       bb.getCenter(center);
       geometry.translate(-center.x, -bb.min.y, -center.z);
       const fit = FIT[kit] / Math.max(size.x, size.z);
-      if (OWN_TEXTURE.has(kit)) scale = fit; // eigene Modelle sind auf etwa 1 Einheit normiert
+      const box = OWN_FIT[`${kit}/${name}`];
+      if (box) scale = Math.min(box[0] / size.x, box[1] / size.z);
+      else if (OWN_TEXTURE.has(kit)) scale = fit; // eigene Modelle sind auf etwa 1 Einheit normiert
       else if (name.startsWith('building')) scale = Math.min(scale, fit);
     }
     geometry.scale(scale, scale, scale);

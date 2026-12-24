@@ -298,9 +298,12 @@ Terminal, ohne oder mit Docker. Sie ist dann nur von diesem Rechner aus erreichb
 - Jeder Gebäudetyp hat einen festen Schlüssel (z. B. `wohnen_2`, `fabrik_chemie`,
   `bauernhof`) mit Größe, Farbe, Baukosten und Funktion (`src/sim/catalog.rs`).
   Der Spielstand speichert nur Schlüssel und Variante, kein Modell.
-- Bauernhof, Lager, Stadtwerke und Reservekraftwerk haben eigene Modelle
-  (`Assets/modelle/<schlüssel>.glb`, mit eigener Textur). Weitere Gebäude ohne Modell
-  erscheinen als farbiger Quader. `GEBAEUDE_MODELLE=quader` oder `?quader=1` zeigt alle Gebäude als Quader.
+- Wohnhäuser nutzen die Kenney-Modelle, alle anderen Gebäudetypen (Fabriken, Versorgung,
+  öffentliche Gebäude, Kultur, Sicherheit) haben eigene Low-Poly-Modelle
+  (`Assets/modelle/<schlüssel>.glb`, mit eigener Textur). Jede Fabrikbranche und das
+  Kraftwerk sehen damit verschieden aus. Krankenhaus und Klärwerk füllen 2 Grundstücke,
+  das Stadion 4. Ein Gebäude ohne Modell erscheint als farbiger Quader.
+  `GEBAEUDE_MODELLE=quader` oder `?quader=1` zeigt alle Gebäude als Quader.
 
 **Versorgung**
 - Nahrung: 1/5 der Einwohner sind Bauern, ein Bauer ernährt 5 Einwohner. Die Ernte
