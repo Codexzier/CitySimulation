@@ -35,7 +35,7 @@ function render(b) {
     const start = s.wechsel.length ? s.wechsel[0].von : s.system;
     const kat = Object.entries(s.katastrophen).map(([k, n]) => `${esc(k)} ${zahl(n)}`).join(', ') || '–';
     const m = s.mittel;
-    return `<tr>
+    return `<tr id="stadt-${s.nr}">
       <td>${esc(s.name)}</td>
       <td>${esc(s.herkunftName)}</td>
       <td class="zahl">${zahl(s.gruendungJahr)}–${zahl(s.ende?.jahr ?? l.jahre)}</td>
@@ -59,6 +59,8 @@ function render(b) {
     `<li><span class="sub">Jahr ${zahl(e.jahr)}</span> ${esc(e.text)}</li>`).join('');
 }
 
+let gesprungen = false;
+
 async function laden() {
   try {
     const res = await fetch('/api/schnelldurchlauf/bericht', { cache: 'no-store' });
@@ -68,6 +70,13 @@ async function laden() {
     }
     const b = await res.json();
     render(b);
+    // Sprung zur Stadt aus der Städteübersicht (#stadt-<nr>)
+    if (!gesprungen && /^#stadt-\d+$/.test(location.hash)) {
+      gesprungen = true;
+      const zeile = document.querySelector(location.hash);
+      zeile?.classList.add('markiert');
+      zeile?.scrollIntoView({ block: 'center' });
+    }
     if (b.lauf.status === 'laeuft' || b.lauf.status === 'pausiert') {
       $('meldung').textContent = 'Zwischenbericht: der Lauf rechnet noch, die Seite aktualisiert sich alle 15 s.';
       setTimeout(laden, 15000);

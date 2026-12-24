@@ -1,0 +1,101 @@
+/* Städteübersicht (/staedte.html): Kacheln im Stil der TFT-Anzeige */
+:root {
+  --tft-grund: #101418;
+  --tft-linie: #2a3138;
+  --tft-text: #f2f4f6;
+  --tft-leise: #8a96a3;
+  --tft-gut: #6cc97a;
+  --tft-warnung: #f0b43c;
+  --tft-kritisch: #f05a4f;
+}
+
+main.weit { max-width: 1400px; }
+body.offen { overflow: hidden; }
+.abschnitt { font-size: 16px; margin: 18px 0 8px; }
+
+.laufkopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.laufkopf .aktionen { margin-top: 0; }
+.kopfwerte { display: flex; flex-wrap: wrap; gap: 8px 26px; }
+.kopfwerte .wert { display: flex; flex-direction: column; }
+.kopfwerte .titel { color: var(--muted); font-size: 12px; }
+.kopfwerte strong { font-variant-numeric: tabular-nums; }
+.breitzeile { flex-basis: 100%; }
+.kennwortzeile { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+
+.weltkarte { display: block; width: 100%; height: 320px; border-radius: 6px; cursor: pointer; }
+
+.legende { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; color: var(--text-2); font-size: 12.5px; }
+.legende span { display: inline-flex; align-items: center; gap: 6px; }
+.legende .farbe { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+.legende .punkt { width: 10px; height: 10px; border-radius: 50%; background: var(--tft-text); display: inline-block; }
+.legende .punkt.aus { background: none; border: 1.5px solid var(--tft-leise); }
+.legende .linie { width: 22px; height: 0; border-top: 2px solid; display: inline-block; }
+.legende .linie.l-folge { border-top: 1px dashed var(--tft-leise); }
+.legende .linie.l-handel { border-color: #9aa3ad; }
+.legende .linie.l-krieg { border-color: var(--tft-kritisch); border-top-width: 3px; }
+.legende .linie.l-einwohner { border-color: #e08a5c; }
+.legende .linie.l-glueck { border-color: var(--tft-gut); }
+.kachellegende { margin: 10px 2px; }
+
+.kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 12px; }
+.kachel {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 1.15fr);
+  gap: 10px;
+  background: var(--tft-grund);
+  color: var(--tft-text);
+  border: 1px solid var(--tft-linie);
+  border-radius: 8px;
+  padding: 10px;
+  cursor: pointer;
+}
+.kachel:hover, .kachel:focus-visible { border-color: var(--accent); outline: none; }
+.minikarte, .grosskarte { display: block; width: 100%; aspect-ratio: 1; border-radius: 4px; image-rendering: pixelated; }
+
+.werte .name { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.werte .unter { color: var(--tft-leise); font-size: 12px; margin-bottom: 6px; }
+.werte dl { margin: 0; }
+.werte .zeile { padding: 3px 0; border-top: 1px solid var(--tft-linie); }
+.werte dt { color: var(--tft-leise); font-size: 11.5px; }
+.werte dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ton-gut { color: var(--tft-gut); }
+.ton-warnung { color: var(--tft-warnung); }
+.ton-kritisch { color: var(--tft-kritisch); }
+
+/* große Ansicht */
+.gross {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 8, 16, 0.78);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 12px;
+  overflow-y: auto;
+  z-index: 10;
+}
+.grossrahmen {
+  width: min(1200px, 100%);
+  background: var(--tft-grund);
+  color: var(--tft-text);
+  border: 1px solid var(--tft-linie);
+  border-radius: 10px;
+  padding: 14px 16px 18px;
+}
+.grosskopf { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.grosskopf h2 { margin: 0; font-size: 20px; flex: 1; }
+.knopf3d { color: #8cbcf3; }
+.grossinhalt { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; }
+.grossinhalt h3 { margin: 0 0 8px; font-size: 14px; color: var(--tft-leise); font-weight: 600; }
+.grosskarte { width: min(100%, 72vh); margin: 0 auto; }
+.zeitregler { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.zeitregler input[type="range"] { flex: 1; accent-color: var(--accent); }
+.reglerjahr { min-width: 200px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.verlauf { display: block; width: 100%; height: 240px; border: 1px solid var(--tft-linie); border-radius: 4px; }
+.grossinhalt .werte { margin-top: 12px; }
+
+@media (max-width: 760px) {
+  .kachel { grid-template-columns: 1fr; }
+  .grossinhalt { grid-template-columns: 1fr; }
+  .reglerjahr { min-width: 0; }
+}

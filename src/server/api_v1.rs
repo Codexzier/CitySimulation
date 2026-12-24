@@ -14,6 +14,7 @@ use crate::server::http::{send_json, to_json, with_sim, AppState};
 use crate::server::hub::RETRY;
 use crate::server::settings::TftEinstellungen;
 use crate::server::ticker::json_frame;
+use crate::server::uebersicht;
 use crate::server::welt::Stadt;
 use crate::sim::catalog::{self, CATALOG};
 use crate::sim::disaster::Stufe;
@@ -31,7 +32,7 @@ use axum::Router;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub const VERSION: &str = "1.3";
+pub const VERSION: &str = "1.4";
 const PREFIX: &str = "/api/v1";
 
 /// Endpunkte (Pfad unter /api/v1, Kurzbeschreibung) – Quelle für `/api/v1` und OpenAPI.
@@ -46,6 +47,9 @@ const ENDPUNKTE: &[(&str, &str)] = &[
     ("/staedte/{id}/anzeige", "Kurzfassung für kleine Anzeigen: wichtigste Kennzahlen und Karte mit Gebäudearten"),
     ("/anzeige", "Einstellungen der TFT-Anzeige: Standby oder Bildschirmschoner und Wartezeit"),
     ("/staedte/{id}/personen/{pid}", "Lebenslauf einer Person wie im Lebenslauf-Fenster"),
+    ("/welt/anzeige", "alle Städte in einem Abruf: Kopf (Modus, Jahr, Restzeit, CPU, Zahl der Städte), Kacheln wie /staedte/{id}/anzeige, Orte auf der Weltkarte, beendete Städte"),
+    ("/welt/staedte/{nr}/verlauf", "Schnelldurchlauf: Einwohner und Zufriedenheit je Jahr, Jahre der Kartenaufnahmen"),
+    ("/welt/staedte/{nr}/aufnahmen", "Schnelldurchlauf: Kartenaufnahmen (alle 10 Jahre) ab einem Jahr, höchstens 100 je Abruf"),
     ("/staedte/{id}/strom", "Live-Datenstrom (Server-Sent Events): gebaeude, abriss, figur, figur_weg, emote, wetter, uhr, meldung, strassen, verkehr"),
     ("/beschreibung", "diese Beschreibung im OpenAPI-Format"),
 ];
@@ -64,6 +68,15 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/api/v1/anzeige", get(anzeige_einstellungen_route))
         .route("/api/v1/staedte/{id}/personen/{pid}", get(person_route))
         .route("/api/v1/staedte/{id}/strom", get(strom))
+        .route("/api/v1/welt/anzeige", get(uebersicht::anzeige_route))
+        .route(
+            "/api/v1/welt/staedte/{nr}/verlauf",
+            get(uebersicht::verlauf_route),
+        )
+        .route(
+            "/api/v1/welt/staedte/{nr}/aufnahmen",
+            get(uebersicht::aufnahmen_route),
+        )
         .route("/api/v1/{*rest}", any(unbekannt))
         .layer(middleware::from_fn_with_state(state, guard))
 }
@@ -421,7 +434,7 @@ pub fn karte(sim: &Simulation) -> Value {
 
 /// Raster Kachel für Kachel (eine Zeichenkette je Zeile). Mit `gebaeude` stehen auf
 /// bebauten Grundstücken die Gebäudearten W, I, V, O statt B.
-fn raster(sim: &Simulation, gebaeude: bool) -> Vec<String> {
+pub fn raster(sim: &Simulation, gebaeude: bool) -> Vec<String> {
     let w = &sim.world;
     (0..w.size)
         .map(|j| {
@@ -787,6 +800,9 @@ pub fn translate(sim: &Simulation, events: &[Event], real_now: i64) -> Vec<Bytes
 pub fn beschreibung() -> Value {
     let id = json!({ "name": "id", "in": "path", "required": true, "description": "Nummer der Stadt aus /staedte", "schema": { "type": "integer" } });
     let pid = json!({ "name": "pid", "in": "path", "required": true, "description": "Nummer der Person (aus figur-Ereignissen oder Gebäuden)", "schema": { "type": "integer" } });
+    let nr = json!({ "name": "nr", "in": "path", "required": true, "description": "Nummer der Stadt aus /welt/anzeige (auch beendete Städte des Schnelldurchlaufs)", "schema": { "type": "integer" } });
+    let ab = json!({ "name": "ab", "in": "query", "required": false, "description": "erstes Jahr (Standard 0 = Gründung)", "schema": { "type": "integer" } });
+    let anzahl = json!({ "name": "anzahl", "in": "query", "required": false, "description": "höchstens so viele Aufnahmen (1–100, Standard 100)", "schema": { "type": "integer" } });
     let schluessel = json!({ "name": "schluessel", "in": "query", "required": false, "description": "API-Schlüssel, falls API_SCHLUESSEL gesetzt ist (statt Kopfzeile, z. B. für EventSource)", "schema": { "type": "string" } });
     let mut paths = serde_json::Map::new();
     for (p, s) in ENDPUNKTE {
@@ -796,6 +812,13 @@ pub fn beschreibung() -> Value {
         }
         if p.contains("{pid}") {
             params.push(pid.clone());
+        }
+        if p.contains("{nr}") {
+            params.push(nr.clone());
+        }
+        if p.ends_with("/aufnahmen") {
+            params.push(ab.clone());
+            params.push(anzahl.clone());
         }
         if p.ends_with("/strom") {
             params.push(schluessel.clone());
@@ -874,6 +897,18 @@ fn felder(p: &str) -> (&'static str, &'static str) {
         "/anzeige" => (
             "ruhe (aktiv, art standby oder bildschirmschoner, minuten)",
             "Wird auf der Einrichtungsseite eingestellt. Nach so vielen Minuten ohne Berührung zeigt die TFT-Anzeige Standby (schwarz) oder den Bildschirmschoner; ein Tipp beendet ihn.",
+        ),
+        "/welt/anzeige" => (
+            "modus (schnelldurchlauf oder normal), abrufSekunden, kopf (jahr, zielJahre, restSekunden, cpuProzent, cpuGrenze, staedte {laufend, ausgestorben, erobert}), staedte[] (wie /staedte/{id}/anzeige, dazu system, zusammenhalt, krieg, xKm, yKm, herkunft), orte[] (nr, name, xKm, yKm, einwohner, lebt, herkunft), verbindungen[] (von, nach, art folge), beendet[] (nr, name, von, bis, grund, link)",
+            "Eine Abfrage statt einer je Stadt. Im Normalbetrieb haben die Städte keinen Ort; sie stehen im Kreis um die Mitte. Handel und Krieg folgen mit M8.",
+        ),
+        "/welt/staedte/{nr}/verlauf" => (
+            "nr, name, gruendungJahr, ende, system, jahre[] (jahr, einwohner, zufriedenheit), aufnahmen[] (Jahre), aufnahmeJahre",
+            "Jahr 0 ist die Gründung der Startstädte. Im Normalbetrieb 404.",
+        ),
+        "/welt/staedte/{nr}/aufnahmen" => (
+            "nr, aufnahmen[] (jahr, einwohner, groesse, raster[] wie in /staedte/{id}/anzeige), weiter (Jahr der nächsten Aufnahme oder null)",
+            "Mit ab = weiter die nächsten holen. Im Normalbetrieb 404.",
         ),
         "/staedte/{id}/personen/{pid}" => ("Lebenslauf: Name, Alter, Familie, Freunde, Gedankenverlauf, Arbeit, Wohnung", ""),
         "/staedte/{id}/strom" => (

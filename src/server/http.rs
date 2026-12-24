@@ -153,6 +153,7 @@ fn city_routes(state: AppState) -> Router {
         .route("/export/{name}", get(export_file))
         .route("/api/staedte", get(staedte))
         .merge(crate::server::setup::routes())
+        .merge(crate::server::uebersicht::routes())
         .merge(crate::server::api_v1::routes(state.clone()))
         .fallback(fallback)
         .with_state(state)
@@ -564,6 +565,10 @@ async fn fallback(State(st): State<AppState>, req: Request) -> Response<Body> {
         let path = req.uri().path();
         if path == "/" || path == "/index.html" {
             let gewaehlt = req.extensions().get::<StadtWahl>().map(|w| w.0);
+            // im Schnelldurchlauf ist die 2D-Übersicht die Hauptansicht (R27)
+            if gewaehlt.is_none() && st.welt.schnellmodus() {
+                return redirect("/staedte.html", StatusCode::FOUND);
+            }
             if st.welt.stadt(gewaehlt).is_none() {
                 let ziel = if gewaehlt.is_some() && st.welt.anzahl() > 0 {
                     "/"

@@ -125,6 +125,57 @@ pub struct FolgeWahl {
     pub forschungswahl: Option<String>,
 }
 
+/// Römische Zahl für die Zählung gleichnamiger Folgestädte (II, III, …).
+fn roemisch(mut n: u32) -> String {
+    const ZIFFERN: [(u32, &str); 13] = [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+    let mut out = String::new();
+    for (wert, z) in ZIFFERN {
+        while n >= wert {
+            out.push_str(z);
+            n -= wert;
+        }
+    }
+    out
+}
+
+/// Name einer Folgestadt: „Neu-“ und der Name der Herkunft (ohne ein „Neu-“ davor und
+/// ohne Zählung dahinter). Ist der Name schon vergeben, kommt eine römische Zahl dazu:
+/// Neu-Rotfeld, Neu-Rotfeld II, Neu-Rotfeld III …
+pub fn folge_name(herkunft: &str, vergeben: &[&str]) -> String {
+    let mut stamm = herkunft.trim();
+    if let Some((vorn, zahl)) = stamm.rsplit_once(' ') {
+        if !zahl.is_empty() && zahl.chars().all(|c| "IVXLCDM".contains(c)) {
+            stamm = vorn;
+        }
+    }
+    while let Some(rest) = stamm.strip_prefix("Neu-") {
+        stamm = rest;
+    }
+    let stamm: String = stamm.chars().take(30).collect();
+    let name = format!("Neu-{stamm}");
+    if !vergeben.contains(&name.as_str()) {
+        return name;
+    }
+    (2..)
+        .map(|n| format!("{name} {}", roemisch(n)))
+        .find(|k| !vergeben.contains(&k.as_str()))
+        .unwrap_or(name)
+}
+
 struct Inner {
     staedte: Vec<Arc<Stadt>>,
     naechste_id: u32,
@@ -375,8 +426,10 @@ impl Welt {
         let mut richtungen: BTreeMap<&'static str, usize> = BTreeMap::new();
         let mut wahlen: BTreeMap<&'static str, usize> = BTreeMap::new();
         let mut steuer = 0.0;
+        let mut namen = Vec::new();
         for s in &staedte {
             let sim = lock(&s.sim);
+            namen.push(sim.cfg.stadt_name.clone());
             let n = sim.life.reisende.len();
             if n == 0 {
                 continue;
@@ -435,7 +488,7 @@ impl Welt {
             grund,
             herkunft,
             vorschlag: FolgeVorschlag {
-                name: format!("Neu-{top}").chars().take(40).collect(),
+                name: folge_name(&top, &namen.iter().map(String::as_str).collect::<Vec<_>>()),
                 wirtschaft: max_by(&je_system, "kapitalismus"),
                 bloecke: self.cfg.stadt_bloecke as u32,
                 steuer: ((steuer / reisende as f64 * 100.0 / 5.0).round() * 5.0) as u32,
@@ -990,6 +1043,27 @@ mod tests {
     }
 
     const T0: i64 = 1_765_368_000_000;
+
+    mod folge_name {
+        use super::*;
+
+        #[test]
+        fn a_free_name_gets_the_prefix_once() {
+            assert_eq!(folge_name("Rotfeld", &[]), "Neu-Rotfeld");
+            assert_eq!(folge_name("Neu-Neu-Ahorn", &["Ahorn"]), "Neu-Ahorn");
+        }
+
+        #[test]
+        fn a_taken_name_is_counted_with_roman_numerals() {
+            let vergeben = ["Rotfeld", "Neu-Rotfeld"];
+            assert_eq!(folge_name("Rotfeld", &vergeben), "Neu-Rotfeld II");
+            assert_eq!(folge_name("Neu-Rotfeld", &vergeben), "Neu-Rotfeld II");
+            let vergeben = ["Neu-Rotfeld", "Neu-Rotfeld II", "Neu-Rotfeld III"];
+            assert_eq!(folge_name("Neu-Rotfeld II", &vergeben), "Neu-Rotfeld IV");
+            assert_eq!(roemisch(14), "XIV");
+            assert_eq!(roemisch(1999), "MCMXCIX");
+        }
+    }
 
     mod gruenden {
         use super::*;

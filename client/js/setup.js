@@ -140,8 +140,8 @@ function render() {
   $('kennwortZeile').hidden = !view.kennwortNoetig;
   $('kennwortHinweis').hidden = view.kennwortGesetzt || !view.gegruendet;
 
-  $('stadtLinks').innerHTML = view.staedte
-    .map((s) => `<a href="/stadt/${s.id}/">${esc(s.name)} ansehen</a>`).join('');
+  $('stadtLinks').innerHTML = (view.staedte.length ? '<a href="/staedte.html">Städteübersicht</a>' : '')
+    + view.staedte.map((s) => `<a href="/stadt/${s.id}/">${esc(s.name)} ansehen</a>`).join('');
 
   $('cpu').value = e.cpuProzent;
   $('ram').min = view.ram.minMb;

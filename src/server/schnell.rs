@@ -22,20 +22,20 @@ use crate::config::{Config, DAY};
 use crate::server::http::lock;
 use crate::server::storage::SavedCity;
 use crate::server::ticker::{process_cpu_us, schnell_frames};
-use crate::server::welt::{thread_cpu_us, FolgeWahl, Welt};
+use crate::server::welt::{folge_name, thread_cpu_us, FolgeWahl, Welt};
 use crate::sim::economy::{System, SYSTEME};
 use crate::sim::model::Event;
 use crate::sim::steering::Forschungswahl;
 use crate::sim::Simulation;
 use crate::util::rng::Rng;
 use crate::util::{r1, r2};
-use flate2::read::GzDecoder;
+use flate2::read::{GzDecoder, MultiGzDecoder};
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -67,6 +67,10 @@ pub const ZWISCHENSTAND_DATEI: &str = "zwischenstand.json.gz";
 pub const BERICHT_DATEI: &str = "bericht.json";
 pub const ERGEBNIS_ORDNER: &str = "ergebnisse";
 pub const LAUF_VERSION: u32 = 1;
+/// Kartenaufnahme je Stadt alle so viele Jahre (Rückfrage R17), dazu eine bei der
+/// Gründung und eine am Ende des Laufs.
+pub const AUFNAHME_JAHRE: u32 = 10;
+pub const AUFNAHMEN_ORDNER: &str = "aufnahmen";
 
 const NAMEN: [&str; 8] = [
     "Lindenhain",
@@ -406,6 +410,118 @@ pub struct Zwischenstand {
     pub staedte: Vec<SavedCity>,
 }
 
+// =================================================================== Kartenaufnahmen
+
+/// Momentaufnahme der Karte einer Stadt; das Raster ist das von
+/// `/api/v1/staedte/{id}/anzeige` (W, I, V, O auf bebauten Grundstücken).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Aufnahme {
+    /// abgeschlossene Jahre des Laufs (0 = Gründung der Startstädte)
+    pub jahr: u32,
+    pub einwohner: u32,
+    pub groesse: usize,
+    pub raster: Vec<String>,
+}
+
+impl Aufnahme {
+    pub fn von(sim: &Simulation, jahr: u32) -> Self {
+        Self {
+            jahr,
+            einwohner: sim.residents.len() as u32,
+            groesse: sim.world.size,
+            raster: crate::server::api_v1::raster(sim, true),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct NurJahr {
+    jahr: u32,
+}
+
+/// `aufnahmen/stadt-<nr>.jsonl.gz` im Ordner des Laufs.
+pub fn aufnahme_datei(dir: &Path, nr: u32) -> PathBuf {
+    dir.join(AUFNAHMEN_ORDNER)
+        .join(format!("stadt-{nr}.jsonl.gz"))
+}
+
+/// Hängt Aufnahmen an die Dateien ihrer Städte an. Jede Aufnahme ist ein eigener
+/// gzip-Abschnitt; so bleibt die Datei lesbar, auch wenn der Server mitten im
+/// Schreiben endet.
+pub fn aufnahmen_anhaengen(dir: &Path, neu: &[(u32, Aufnahme)]) -> std::io::Result<()> {
+    for (nr, a) in neu {
+        let path = aufnahme_datei(dir, *nr);
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let mut line = serde_json::to_vec(a).map_err(std::io::Error::other)?;
+        line.push(b'\n');
+        let mut enc = GzEncoder::new(Vec::with_capacity(line.len() / 8), Compression::new(6));
+        enc.write_all(&line)?;
+        let gz = enc.finish()?;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        f.write_all(&gz)?;
+    }
+    Ok(())
+}
+
+/// Zeilen der Aufnahme-Datei mit ihrem Jahr, bis zur ersten unlesbaren Stelle.
+fn aufnahme_zeilen(dir: &Path, nr: u32, mut f: impl FnMut(u32, String)) {
+    let Ok(file) = std::fs::File::open(aufnahme_datei(dir, nr)) else {
+        return;
+    };
+    let reader = std::io::BufReader::new(MultiGzDecoder::new(std::io::BufReader::new(file)));
+    for line in reader.lines() {
+        let Ok(line) = line else { break };
+        if let Ok(j) = serde_json::from_str::<NurJahr>(&line) {
+            f(j.jahr, line);
+        }
+    }
+}
+
+/// Jahre aller Aufnahmen einer Stadt, aufsteigend. Nach dem Laden eines
+/// Zwischenstands rechnet der Lauf Jahre neu; ein Jahr zählt dann einmal.
+pub fn aufnahme_jahre(dir: &Path, nr: u32) -> Vec<u32> {
+    let mut jahre = std::collections::BTreeSet::new();
+    aufnahme_zeilen(dir, nr, |j, _| {
+        jahre.insert(j);
+    });
+    jahre.into_iter().collect()
+}
+
+/// Bis zu `anzahl` Aufnahmen ab Jahr `ab` und das Jahr der nächsten danach. Bei
+/// doppelten Jahren gilt die zuletzt geschriebene.
+pub fn aufnahmen_lesen(
+    dir: &Path,
+    nr: u32,
+    ab: u32,
+    anzahl: usize,
+) -> (Vec<Aufnahme>, Option<u32>) {
+    let mut zeilen: BTreeMap<u32, String> = BTreeMap::new();
+    aufnahme_zeilen(dir, nr, |j, line| {
+        if j < ab {
+            return;
+        }
+        zeilen.insert(j, line);
+        if zeilen.len() > anzahl + 1 {
+            zeilen.pop_last();
+        }
+    });
+    let weiter = (zeilen.len() > anzahl)
+        .then(|| zeilen.keys().last().copied())
+        .flatten();
+    let liste = zeilen
+        .into_values()
+        .take(anzahl)
+        .filter_map(|l| serde_json::from_str(&l).ok())
+        .collect();
+    (liste, weiter)
+}
+
 /// Vorlage und Seed aus den Einstellungen einer laufenden Stadt.
 pub fn vorlage_aus(c: &Config) -> (SchnellVorlage, u32) {
     (
@@ -659,6 +775,17 @@ impl Lauf {
         guard(&self.stand).clone()
     }
 
+    #[cfg(test)]
+    pub(crate) fn stand_mut(&self) -> MutexGuard<'_, LaufStand> {
+        guard(&self.stand)
+    }
+
+    /// Liest im Stand, ohne ihn zu kopieren (die Jahreswerte werden lang). `f` darf
+    /// keine Stadt sperren: der Weltschritt sperrt Stand und dann Städte.
+    pub fn mit_stand<R>(&self, f: impl FnOnce(&LaufStand) -> R) -> R {
+        f(&guard(&self.stand))
+    }
+
     /// Höchstzahl je Stadt: Speicher wie im Normalbetrieb, dazu die eigene Grenze (R30).
     pub fn max_einwohner(&self, speicher: f64) -> f64 {
         match self.einstellungen.max_einwohner {
@@ -721,6 +848,7 @@ impl Lauf {
     // ------------------------------------------------------------ Gründen
     /// Legt die Startstädte an (Orte 40–120 km auseinander).
     pub fn gruenden(&self, welt: &Welt) {
+        let mut aufnahmen = Vec::new();
         let mut st = guard(&self.stand);
         let mut rng = Rng::new(st.rng);
         let e = st.einstellungen.clone();
@@ -737,7 +865,10 @@ impl Lauf {
             let id = welt.add(sim).id;
             st.naechste_stadt = id + 1;
             let city = welt.stadt(Some(id)).expect("eben gegründet");
-            let rec = LaufStadt::neu(id, &lock(&city.sim), None, 1, pos);
+            let sim = lock(&city.sim);
+            let rec = LaufStadt::neu(id, &sim, None, 1, pos);
+            aufnahmen.push((id, Aufnahme::von(&sim, 0)));
+            drop(sim);
             let text = format!(
                 "{} gegründet ({}, {} Einwohner)",
                 rec.name,
@@ -748,6 +879,10 @@ impl Lauf {
             st.ereignis("gruendung", Some(id), text);
         }
         st.rng = rng.state;
+        drop(st);
+        if let Err(e) = aufnahmen_anhaengen(&self.dir, &aufnahmen) {
+            welt.log(&format!("[schnell] Kartenaufnahme nicht gespeichert: {e}"));
+        }
     }
 
     // ------------------------------------------------------------ Rechnen
@@ -872,6 +1007,7 @@ impl Lauf {
         st.tag += 1;
         let jahr = st.jahr();
         let jahresende = st.tag.is_multiple_of(st.tage_je_jahr.max(1));
+        let mut aufnahmen = Vec::new();
         // ausgestorbene Städte geben ihren Platz frei; sie bleiben in der Welt, bis
         // ihre Reisenden in einer Folgestadt angekommen oder gestorben sind
         for stadt in welt.staedte() {
@@ -905,8 +1041,16 @@ impl Lauf {
         }
         // Folgestadt, sobald genug Reisende warten und ein Platz frei ist
         if let Some(f) = welt.folgestadt().filter(|f| f.bereit) {
-            let herkunft = f.herkunft.iter().max_by_key(|h| h.reisende).map(|h| h.id);
-            match welt.folgestadt_gruenden(FolgeWahl::default()) {
+            let top = f.herkunft.iter().max_by_key(|h| h.reisende);
+            let herkunft = top.map(|h| h.id);
+            // eindeutig über alle Städte des Laufs, auch die ausgestorbenen
+            let vergeben: Vec<&str> = st.staedte.iter().map(|s| s.name.as_str()).collect();
+            let name = top.map(|h| folge_name(&h.name, &vergeben));
+            let wahl = FolgeWahl {
+                name,
+                ..FolgeWahl::default()
+            };
+            match welt.folgestadt_gruenden(wahl) {
                 Ok(id) => {
                     let mut rng = Rng::new(st.rng);
                     let origin = herkunft
@@ -917,7 +1061,10 @@ impl Lauf {
                     st.rng = rng.state;
                     st.naechste_stadt = st.naechste_stadt.max(id + 1);
                     if let Some(city) = welt.stadt(Some(id)) {
-                        let rec = LaufStadt::neu(id, &lock(&city.sim), herkunft, jahr, pos);
+                        let sim = lock(&city.sim);
+                        let rec = LaufStadt::neu(id, &sim, herkunft, jahr, pos);
+                        aufnahmen.push((id, Aufnahme::von(&sim, st.jahre_fertig())));
+                        drop(sim);
                         let von = herkunft
                             .and_then(|h| st.staedte.iter().find(|s| s.nr == h))
                             .map(|s| s.name.clone())
@@ -945,6 +1092,9 @@ impl Lauf {
                     continue;
                 }
                 let w = jahreswerte(&sim, werte_jahr);
+                if werte_jahr.is_multiple_of(AUFNAHME_JAHRE) {
+                    aufnahmen.push((stadt.id, Aufnahme::von(&sim, werte_jahr)));
+                }
                 let system = sim.economy.system.key().to_string();
                 let stufen = sim.research.erforscht.len() as u32;
                 let generationen = sim.life.generationen;
@@ -996,6 +1146,9 @@ impl Lauf {
         let tag = st.tag;
         let ziel = st.ziel_tage();
         drop(st);
+        if let Err(e) = aufnahmen_anhaengen(&self.dir, &aufnahmen) {
+            welt.log(&format!("[schnell] Kartenaufnahme nicht gespeichert: {e}"));
+        }
         if tag >= ziel {
             return Tagesende::Ende(format!("Zieljahr {} erreicht", ziel / self.tage_je_jahr()));
         }
@@ -1096,13 +1249,19 @@ impl Lauf {
 
     // ------------------------------------------------------------ Ende
     fn abschliessen(&self, welt: &Welt, status: Status, grund: String) {
+        let mut aufnahmen = Vec::new();
         {
             let mut st = guard(&self.stand);
             let jahr = st.jahr();
+            let fertig = st.jahre_fertig();
             for stadt in welt.staedte() {
                 let sim = lock(&stadt.sim);
                 let report = sim.final_report();
                 let ew = sim.residents.len() as u32;
+                // letzte Aufnahme, falls das Ende nicht auf ein Zehnerjahr fällt
+                if ew > 0 && !fertig.is_multiple_of(AUFNAHME_JAHRE) {
+                    aufnahmen.push((stadt.id, Aufnahme::von(&sim, fertig)));
+                }
                 drop(sim);
                 if let Some(rec) = st.stadt_mut(stadt.id) {
                     if rec.ende.is_none() {
@@ -1119,6 +1278,9 @@ impl Lauf {
             st.grund = Some(grund.clone());
             let text = format!("Ende des Laufs: {grund}");
             st.ereignis("ende", None, text);
+        }
+        if let Err(e) = aufnahmen_anhaengen(&self.dir, &aufnahmen) {
+            welt.log(&format!("[schnell] Kartenaufnahme nicht gespeichert: {e}"));
         }
         if let Err(e) = self.bericht_schreiben() {
             welt.log(&format!("[schnell] Endbericht nicht geschrieben: {e}"));
@@ -1146,25 +1308,24 @@ impl Lauf {
 
     /// Kurzfassung für Einrichtungsseite und Übersicht.
     pub fn uebersicht(&self, welt: &Welt) -> Value {
-        let st = self.stand();
-        let laufend = st.staedte.iter().filter(|s| s.ende.is_none()).count();
-        let ausgestorben = st
-            .staedte
-            .iter()
-            .filter(|s| s.ende.as_ref().is_some_and(|e| e.grund == "ausgestorben"))
-            .count();
-        let erobert = st
-            .staedte
-            .iter()
-            .filter(|s| s.ende.as_ref().is_some_and(|e| e.grund == "erobert"))
-            .count();
-        let s_je_tag = *guard(&self.s_je_tag);
-        let rest = st.ziel_tage().saturating_sub(st.tag) as f64 * s_je_tag;
+        // erst die Städte, dann der Stand (nie beide zugleich gesperrt)
         let reisende: usize = welt
             .staedte()
             .iter()
             .map(|s| lock(&s.sim).life.reisende.len())
             .sum();
+        let s_je_tag = *guard(&self.s_je_tag);
+        let anteil = *guard(&self.anteil);
+        let st = guard(&self.stand);
+        let zaehlen = |grund: &str| {
+            st.staedte
+                .iter()
+                .filter(|s| s.ende.as_ref().is_some_and(|e| e.grund == grund))
+                .count()
+        };
+        let laufend = st.staedte.iter().filter(|s| s.ende.is_none()).count();
+        let (ausgestorben, erobert) = (zaehlen("ausgestorben"), zaehlen("erobert"));
+        let rest = st.ziel_tage().saturating_sub(st.tag) as f64 * s_je_tag;
         json!({
             "status": st.status.key(),
             "grund": st.grund,
@@ -1175,7 +1336,7 @@ impl Lauf {
             "tageJeJahr": st.tage_je_jahr,
             "restSekunden": matches!(st.status, Status::Laeuft | Status::Pausiert).then_some(rest.round()),
             "rechenzeitSekunden": st.rechenzeit_s.round(),
-            "cpuProzent": r1(*guard(&self.anteil)),
+            "cpuProzent": r1(anteil),
             "cpuGrenze": st.einstellungen.cpu_prozent,
             "seed": st.seed,
             "staedte": {
@@ -1783,6 +1944,69 @@ mod tests {
         }
 
         #[test]
+        fn snapshots_are_taken_at_founding_and_every_ten_years() {
+            let w = welt("aufnahmen", 4);
+            let l = lauf(&w, klein(1));
+            assert_eq!(aufnahme_jahre(&l.dir, 1), [0]);
+            for jahr in [5u64, 10, 20, 30] {
+                guard(&l.stand).tag = jahr * 80 - 1;
+                l.tag_rechnen(&w, 1);
+            }
+            assert_eq!(
+                aufnahme_jahre(&l.dir, 1),
+                [0, 10, 20, 30],
+                "Jahr 5 ohne Aufnahme"
+            );
+            let (liste, weiter) = aufnahmen_lesen(&l.dir, 1, 0, 100);
+            assert_eq!(weiter, None);
+            let a = &liste[3];
+            assert_eq!(a.jahr, 30);
+            assert_eq!(a.raster.len(), a.groesse);
+            assert!(a.raster.iter().all(|r| r.chars().count() == a.groesse));
+            assert!(a.raster.concat().contains('W'), "Wohnhäuser auf der Karte");
+            assert!(a.einwohner > 0);
+        }
+
+        #[test]
+        fn the_end_of_a_run_adds_a_last_snapshot() {
+            let w = welt("aufnahme-ende", 4);
+            let l = lauf(&w, klein(2));
+            guard(&l.stand).tag = 5 * 80 - 1;
+            l.tag_rechnen(&w, 2);
+            l.abschliessen(&w, Status::Abgebrochen, "Abgebrochen".into());
+            assert_eq!(aufnahme_jahre(&l.dir, 1), [0, 5]);
+            assert_eq!(aufnahme_jahre(&l.dir, 2), [0, 5]);
+        }
+
+        #[test]
+        fn a_follow_up_city_starts_with_its_own_snapshot() {
+            let w = welt("aufnahme-folge", 4);
+            let l = lauf(&w, klein(1));
+            guard(&l.stand).tag = 12 * 80;
+            {
+                let s = w.stadt(Some(1)).unwrap();
+                let mut sim = lock(&s.sim);
+                let first = *sim.residents.keys().next().unwrap();
+                let hh = sim.household(first);
+                sim.emigrate(&hh);
+                let r = sim.life.reisende[0].clone();
+                for i in 0..60 {
+                    let mut c = r.clone();
+                    c.id = 10_000 + i;
+                    c.gruppe = 10_000 + i;
+                    c.partner = None;
+                    c.tod = f64::MAX;
+                    sim.life.reisende.push(c);
+                }
+            }
+            l.weltschritt(&w);
+            let st = l.stand();
+            assert_eq!(st.staedte.len(), 2, "Folgestadt gegründet");
+            assert_eq!(st.staedte[1].name, "Neu-Lindenhain");
+            assert_eq!(aufnahme_jahre(&l.dir, 2), [12]);
+        }
+
+        #[test]
         fn a_year_records_values_per_city() {
             let w = welt("jahr", 4);
             let l = lauf(&w, klein(1));
@@ -1919,6 +2143,68 @@ mod tests {
             // 40 % von 4 Kernen = 1,6 Kerne: zwei Threads, der Regler bremst
             let c = cpu_anteil("cpu-40", 40.0, 4, 3, 2_500);
             assert!(c <= 41.0, "40 % von 4 Kernen, gemessen {c:.1} %");
+        }
+    }
+
+    mod aufnahmen_lesen {
+        use super::*;
+
+        fn ordner(name: &str) -> PathBuf {
+            let d = std::env::temp_dir()
+                .join(format!("citysim-aufnahmen-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            d
+        }
+
+        fn a(jahr: u32, einwohner: u32) -> Aufnahme {
+            Aufnahme {
+                jahr,
+                einwohner,
+                groesse: 2,
+                raster: vec!["WS".into(), "SP".into()],
+            }
+        }
+
+        #[test]
+        fn the_last_copy_of_a_year_counts_and_pages_follow_the_years() {
+            let d = ordner("seiten");
+            aufnahmen_anhaengen(&d, &[(1, a(0, 5)), (1, a(10, 6)), (1, a(20, 7))]).unwrap();
+            // nach dem Laden eines Zwischenstands erneut gerechnet
+            aufnahmen_anhaengen(&d, &[(1, a(10, 8)), (2, a(30, 1))]).unwrap();
+            assert_eq!(aufnahme_jahre(&d, 1), [0, 10, 20]);
+            let (liste, weiter) = aufnahmen_lesen(&d, 1, 0, 2);
+            let jahre: Vec<u32> = liste.iter().map(|x| x.jahr).collect();
+            assert_eq!(jahre, [0, 10]);
+            assert_eq!(liste[1].einwohner, 8, "die zuletzt geschriebene gilt");
+            assert_eq!(weiter, Some(20));
+            let (liste, weiter) = aufnahmen_lesen(&d, 1, 15, 2);
+            assert_eq!(liste.len(), 1);
+            assert_eq!(liste[0].jahr, 20);
+            assert_eq!(weiter, None);
+            assert_eq!(aufnahme_jahre(&d, 2), [30]);
+        }
+
+        #[test]
+        fn a_file_cut_off_while_writing_keeps_the_complete_snapshots() {
+            let d = ordner("abgeschnitten");
+            aufnahmen_anhaengen(&d, &[(1, a(0, 5)), (1, a(10, 6))]).unwrap();
+            let path = aufnahme_datei(&d, 1);
+            let mut data = std::fs::read(&path).unwrap();
+            let mut enc = GzEncoder::new(Vec::new(), Compression::new(6));
+            enc.write_all(&serde_json::to_vec(&a(20, 7)).unwrap())
+                .unwrap();
+            let gz = enc.finish().unwrap();
+            data.extend_from_slice(&gz[..gz.len() / 2]);
+            std::fs::write(&path, data).unwrap();
+            assert_eq!(aufnahme_jahre(&d, 1), [0, 10]);
+            assert_eq!(aufnahmen_lesen(&d, 1, 0, 100).0.len(), 2);
+        }
+
+        #[test]
+        fn a_city_without_snapshots_has_none() {
+            let d = ordner("leer");
+            assert!(aufnahme_jahre(&d, 3).is_empty());
+            assert_eq!(aufnahmen_lesen(&d, 3, 0, 10), (Vec::new(), None));
         }
     }
 }

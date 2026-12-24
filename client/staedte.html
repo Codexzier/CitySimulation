@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Städteübersicht · Stadtsimulation</title>
+  <link rel="stylesheet" href="/css/einrichtung.css">
+  <link rel="stylesheet" href="/css/staedte.css">
+</head>
+<body>
+  <header class="kopf">
+    <h1>Stadtsimulation <span class="duenn">· Städteübersicht</span></h1>
+    <nav class="stadtlinks" aria-label="Seiten">
+      <a id="ergebnisLink" href="/ergebnis.html" hidden>Ergebnis</a>
+      <a href="/einrichtung.html">Einrichtung</a>
+    </nav>
+  </header>
+  <main class="weit">
+    <div id="meldung" class="meldung" role="status" aria-live="polite"></div>
+
+    <section class="karte laufkopf" aria-label="Stand">
+      <div id="kopf" class="kopfwerte"></div>
+      <div id="laufKnoepfe" class="aktionen links" hidden>
+        <button id="pause">Pause</button>
+        <button id="abbrechen" class="gefahr">Abbrechen</button>
+      </div>
+      <label id="kennwortZeile" class="kennwortzeile" hidden>Kennwort
+        <input id="kennwort" type="password" autocomplete="current-password">
+      </label>
+    </section>
+
+    <section class="karte" aria-labelledby="h-welt">
+      <h2 id="h-welt">Weltkarte</h2>
+      <canvas id="weltkarte" class="weltkarte" role="img" aria-label="Weltkarte mit allen Städten"></canvas>
+      <div class="legende" aria-hidden="true">
+        <span><i class="punkt"></i>Stadt</span>
+        <span><i class="punkt aus"></i>beendet</span>
+        <span><i class="linie l-folge"></i>Folgestadt zur Herkunft</span>
+        <span><i class="linie l-handel"></i>Handel</span>
+        <span><i class="linie l-krieg"></i>Krieg</span>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-staedte">
+      <h2 id="h-staedte" class="abschnitt">Städte</h2>
+      <div id="kacheln" class="kacheln"></div>
+      <p id="keineStadt" class="sub" hidden>Gerade lebt keine Stadt.</p>
+      <div class="legende kachellegende" aria-hidden="true" id="kartenlegende"></div>
+    </section>
+
+    <section class="karte" aria-labelledby="h-beendet" id="beendetBereich" hidden>
+      <h2 id="h-beendet">Beendete Städte</h2>
+      <table class="liste">
+        <thead><tr><th>Stadt</th><th class="zahl">Jahre</th><th>Grund</th><th></th></tr></thead>
+        <tbody id="beendet"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <div id="gross" class="gross" role="dialog" aria-modal="true" aria-labelledby="grossName" hidden>
+    <div class="grossrahmen">
+      <div class="grosskopf">
+        <h2 id="grossName"></h2>
+        <a id="gross3d" class="knopf3d" href="#">In 3D ansehen</a>
+        <button id="grossZu" aria-label="Schließen">Schließen</button>
+      </div>
+      <div class="grossinhalt">
+        <div>
+          <canvas id="grossKarte" class="grosskarte" role="img" aria-label="Karte der Stadt"></canvas>
+          <div id="zeitleiste" class="zeitregler">
+            <button id="abspielen" aria-label="Abspielen">▶</button>
+            <input id="regler" type="range" min="0" max="0" value="0" aria-label="Jahr der Aufnahme">
+            <span id="reglerJahr" class="reglerjahr"></span>
+          </div>
+          <p id="grossHinweis" class="sub"></p>
+        </div>
+        <div>
+          <h3>Einwohner und Zufriedenheit je Jahr</h3>
+          <canvas id="verlauf" class="verlauf" role="img" aria-label="Einwohner über alle Jahre"></canvas>
+          <div class="legende" aria-hidden="true">
+            <span><i class="linie l-einwohner"></i>Einwohner</span>
+            <span><i class="linie l-glueck"></i>Zufriedenheit (0–100)</span>
+          </div>
+          <div id="grossWerte" class="werte"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/staedte.js"></script>
+</body>
+</html>

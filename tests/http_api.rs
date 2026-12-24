@@ -712,9 +712,9 @@ async fn api_v1_is_read_only_with_open_cors() {
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
     let v = json(res).await;
-    assert_eq!(v["version"], "1.3");
+    assert_eq!(v["version"], "1.4");
     assert!(v["serverzeit"].as_i64().unwrap() > 0);
-    assert_eq!(v["endpunkte"].as_array().unwrap().len(), 12);
+    assert_eq!(v["endpunkte"].as_array().unwrap().len(), 15);
     let res = post(&a, "/api/v1/staedte", "{}").await;
     assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(res.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
@@ -820,6 +820,15 @@ async fn api_v1_key_is_required_when_set() {
         StatusCode::OK,
         "Ansicht ohne Schlüssel"
     );
+    assert_eq!(
+        get("/api/v1/welt/anzeige", None).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get("/api/welt/anzeige", None).await.unwrap().status(),
+        StatusCode::OK,
+        "die eigene Städteübersicht ohne Schlüssel"
+    );
 }
 
 #[tokio::test]
@@ -852,6 +861,51 @@ async fn api_v1_stream_sends_clock_then_changes_in_api_format() {
     }
     assert!(seen.contains("event: figur\n"), "Figuren im API-Format");
     assert!(!seen.contains("event: a\n"), "keine Browser-Nachrichten");
+}
+
+#[tokio::test]
+async fn the_world_display_delivers_every_city_in_one_request() {
+    let a = app("welt-anzeige");
+    for (seed, name) in [(43, "Zweitstadt"), (44, "Drittstadt")] {
+        let cfg = Config {
+            seed: Some(seed),
+            stadt_name: name.into(),
+            start_einwohner: 8,
+            ..Config::default()
+        };
+        let mut sim = Simulation::new(cfg, Box::new(test_clock()), Box::new(|_| {}));
+        sim.init(None);
+        a.welt.add(sim);
+    }
+    let res = call(&a, "/api/v1/welt/anzeige", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let v = json(res).await;
+    assert_eq!(v["modus"], "normal");
+    assert_eq!(v["abrufSekunden"], 15);
+    let staedte = v["staedte"].as_array().unwrap();
+    let namen: Vec<&str> = staedte
+        .iter()
+        .map(|s| s["stadt"].as_str().unwrap())
+        .collect();
+    assert_eq!(namen, ["Teststadt", "Zweitstadt", "Drittstadt"]);
+    for s in staedte {
+        let einzeln =
+            json(call(&a, &format!("/api/v1/staedte/{}/anzeige", s["id"]), &[]).await).await;
+        assert_eq!(s["karte"]["raster"], einzeln["karte"]["raster"]);
+        assert_eq!(s["einwohner"], einzeln["einwohner"]);
+    }
+    assert_eq!(
+        json(call(&a, "/api/welt/anzeige", &[]).await).await["staedte"],
+        v["staedte"]
+    );
+    let res = call(&a, "/api/v1/welt/staedte/1/verlauf", &[]).await;
+    assert_eq!(
+        res.status(),
+        StatusCode::NOT_FOUND,
+        "Verlauf nur im Schnelldurchlauf"
+    );
+    let beschreibung = json(call(&a, "/api/v1/beschreibung", &[]).await).await;
+    assert!(beschreibung["paths"]["/welt/anzeige"].is_object());
 }
 
 const SCHNELL: &str = r#"{"jahre":500,"startStaedte":2,"cpuProzent":10,"seed":5,"staedte":[
@@ -908,6 +962,28 @@ async fn a_fast_run_starts_shows_nine_in_the_morning_and_reports_after_cancellin
     .await;
     let v = json(res).await;
     assert_eq!(v["schnelldurchlauf"]["lauf"]["status"], "pausiert");
+    // die 2D-Übersicht ist die Hauptansicht, mit Gründungsaufnahme je Stadt
+    let res = call(&a, "/", &[]).await;
+    assert_eq!(res.status(), StatusCode::FOUND);
+    assert_eq!(res.headers()[header::LOCATION], "/staedte.html");
+    let res = call(&a, "/stadt/1/", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK, "3D-Ansicht bleibt offen");
+    let w = json(call(&a, "/api/welt/anzeige", &[]).await).await;
+    assert_eq!(w["modus"], "schnelldurchlauf");
+    assert_eq!(w["abrufSekunden"], 2);
+    assert_eq!(w["kopf"]["status"], "pausiert");
+    assert_eq!(w["staedte"].as_array().unwrap().len(), 2);
+    assert_eq!(w["orte"].as_array().unwrap().len(), 2);
+    let verlauf = json(call(&a, "/api/welt/staedte/1/verlauf", &[]).await).await;
+    assert_eq!(verlauf["name"], "Alpha");
+    assert_eq!(verlauf["aufnahmen"][0], 0);
+    let teil = json(call(&a, "/api/v1/welt/staedte/2/aufnahmen?ab=0&anzahl=5", &[]).await).await;
+    let aufnahme = &teil["aufnahmen"][0];
+    assert_eq!(aufnahme["jahr"], 0);
+    assert_eq!(
+        aufnahme["raster"].as_array().unwrap().len() as u64,
+        aufnahme["groesse"].as_u64().unwrap()
+    );
     let res = post(
         &a,
         "/api/einrichtung/schnelldurchlauf/abbrechen",

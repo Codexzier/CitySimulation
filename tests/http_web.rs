@@ -99,3 +99,56 @@ async fn unknown_path_and_traversal_answer_404() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn overview_page_is_served() {
+    let res = get("/staedte.html", &[]).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let html = String::from_utf8(body.to_vec()).unwrap();
+    assert!(html.contains("<canvas id=\"weltkarte\""));
+    assert!(html.contains("/js/staedte.js"));
+    assert!(!html.contains("three"), "2D ohne three.js");
+}
+
+/// `Zeichen => rgb(0x.., 0x.., 0x..)` aus `farbe_kachel` der TFT-Anzeige.
+fn tft_farben(layout: &str) -> Vec<(String, String)> {
+    let start = layout.find("pub fn farbe_kachel").expect("farbe_kachel");
+    let ende = start + layout[start..].find("\n}").unwrap();
+    layout[start..ende]
+        .lines()
+        .filter_map(|l| {
+            let (links, rechts) = l.split_once("=> rgb(")?;
+            let zeichen = match links.trim() {
+                "_" => ".".to_string(),
+                z => z.trim_matches('\'').to_string(),
+            };
+            let hex: String = rechts
+                .split(')')
+                .next()?
+                .split(',')
+                .map(|h| h.trim().trim_start_matches("0x").to_string())
+                .collect();
+            Some((zeichen, format!("#{hex}")))
+        })
+        .collect()
+}
+
+#[test]
+fn overview_tiles_use_the_colors_of_the_tft_display() {
+    let root = repo_root();
+    let layout = std::fs::read_to_string(root.join("tft/src/layout.rs")).unwrap();
+    let js = std::fs::read_to_string(root.join("client/js/staedte.js")).unwrap();
+    let tft = tft_farben(&layout);
+    assert_eq!(tft.len(), 10, "neun Zeichen und Land");
+    let start = js.find("const FARBEN = {").expect("FARBEN in staedte.js");
+    let tabelle = &js[start..start + js[start..].find("};").unwrap()];
+    for (zeichen, farbe) in tft {
+        let eintrag = if zeichen == "." {
+            format!("'.': '{farbe}'")
+        } else {
+            format!("{zeichen}: '{farbe}'")
+        };
+        assert!(tabelle.contains(&eintrag), "{eintrag} fehlt in staedte.js");
+    }
+}

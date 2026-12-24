@@ -10,5 +10,6 @@ pub mod settings;
 pub mod setup;
 pub mod storage;
 pub mod ticker;
+pub mod uebersicht;
 pub mod web;
 pub mod welt;

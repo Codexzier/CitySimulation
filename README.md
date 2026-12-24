@@ -611,9 +611,19 @@ die ausgestorbenen und die Folgestädte. Gedacht für den PC.
    „Abbrechen“ schreibt den Bericht bis zum erreichten Jahr. Jede Stadt lässt sich wie
    gewohnt in 3D ansehen; dort steht „Jahr x, Tag y“ statt der Uhrzeit, das Licht bleibt
    auf 9 Uhr, Figuren gibt es nicht.
-4. Ergebnis unter `/ergebnis.html` und in `data/ergebnisse/lauf-<Datum>/`:
+4. Hauptansicht während des Laufs ist die Städteübersicht `/staedte.html` (die Startseite
+   leitet dorthin): oben Jahr, Restzeit, CPU und die Zahl der Städte mit Pause und
+   Abbrechen, darunter die Weltkarte (Folgestädte mit dünner Linie zur Herkunft) und je
+   lebende Stadt eine Kachel wie auf der TFT-Anzeige, links die Werte, rechts die Karte in
+   denselben Farben. Ein Klick öffnet die Stadt groß: Mit der Zeitleiste lässt sich das
+   Wachstum aus den Kartenaufnahmen (bei der Gründung, alle 10 Jahre und am Ende)
+   abspielen, daneben stehen Einwohner und Zufriedenheit über alle Jahre. Die Seite holt
+   alle 2 s einen einzigen Abruf für alle Städte. Im Normalbetrieb zeigt sie die laufenden
+   Städte im Kreis auf der Weltkarte und lädt alle 15 s neu (Link „2D-Übersicht“ in der
+   3D-Ansicht).
+5. Ergebnis unter `/ergebnis.html` und in `data/ergebnisse/lauf-<Datum>/`:
    `bericht.json` (alles), `staedte.csv` (eine Zeile je Stadt), `jahre.csv` (eine Zeile je
-   Stadt und Jahr). Danach geht es mit „Alle Städte beenden und neu gründen“ oder einem
+   Stadt und Jahr), `aufnahmen/stadt-<nr>.jsonl.gz` (Kartenaufnahmen). Danach geht es mit „Alle Städte beenden und neu gründen“ oder einem
    Spielstand im Normalbetrieb weiter.
 
 So rechnet der Lauf: Jede Stadt rechnet ganze Tage in einem Schritt (Tagesschritt, ohne
@@ -736,6 +746,9 @@ und bleibt stabil, wenn sich die Browser-Ansicht ändert.
 | `GET /api/v1/staedte/{id}/anzeige` | Kurzfassung für kleine Anzeigen (TFT): Kennzahlen, Stadtlage und Raster mit Gebäudearten |
 | `GET /api/v1/anzeige` | Einstellung der TFT-Anzeige aus der Einrichtungsseite: Standby oder Bildschirmschoner, an/aus, Wartezeit in Minuten |
 | `GET /api/v1/staedte/{id}/personen/{pid}` | Lebenslauf einer Person |
+| `GET /api/v1/welt/anzeige` | alle Städte in einem Abruf: Kopf (Modus, Jahr, Restzeit, CPU), Kacheln wie `/anzeige`, Orte auf der Weltkarte, beendete Städte |
+| `GET /api/v1/welt/staedte/{nr}/verlauf` | Schnelldurchlauf: Einwohner und Zufriedenheit je Jahr, Jahre der Kartenaufnahmen |
+| `GET /api/v1/welt/staedte/{nr}/aufnahmen?ab=&anzahl=` | Schnelldurchlauf: Kartenaufnahmen (alle 10 Jahre), höchstens 100 je Abruf |
 | `GET /api/v1/staedte/{id}/strom` | Live-Datenstrom: gebaeude, abriss, figur, figur_weg, emote, wetter, uhr, meldung, strassen, verkehr |
 | `GET /api/v1/beschreibung` | Beschreibung im OpenAPI-Format |
 
@@ -1004,6 +1017,8 @@ src/server/setup.rs          Abfragen der Einrichtungsseite (/api/einrichtung/�
 src/server/api_v1.rs         lesende API /api/v1 mit OpenAPI-Beschreibung und Datenstrom
 src/server/schnell.rs        Schnelldurchlauf: Gleichschritt, CPU-Regler, Zwischenstand, Endbericht
 client/ergebnis.html         Ergebnis des Schnelldurchlaufs (js/ergebnis.js)
+src/server/uebersicht.rs     Städteübersicht: ein Abruf für alle Städte, Verlauf, Kartenaufnahmen
+client/staedte.html          Städteübersicht als 2D-Seite (js/staedte.js, css/staedte.css)
 client/einrichtung.html      Einrichtungsseite (js/setup.js, css/einrichtung.css)
 src/config.rs                Einstellungen aus Umgebungsvariablen
 src/server/http.rs           Abfragen (/api/…), Live-Datenstrom (/events), /stadt/<nr>/

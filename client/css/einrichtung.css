@@ -144,6 +144,7 @@ table.liste th, table.liste td { padding: 5px 8px; border-bottom: 1px solid var(
 table.liste th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 table.liste td.zahl, table.liste th.zahl { text-align: right; }
 table.liste a { color: #8cbcf3; }
+table.liste tr.markiert td { background: rgba(57, 135, 229, 0.18); }
 
 .folge {
   margin-top: 12px;
